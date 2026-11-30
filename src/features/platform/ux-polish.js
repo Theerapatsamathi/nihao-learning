@@ -173,10 +173,15 @@ const POLISH_CSS = `
   .nihao-mobile-nav {
     display: none;
   }
+  body:has(#ux-bottom-nav) .nihao-mobile-nav {
+    display: none !important;
+  }
+  @media (max-width: 860px) {
+    .nihao-fab-ai { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); right: 12px; padding: 9px 13px; font-size: 12.5px; }
+    .nihao-panda-coach { display: none !important; }
+  }
   @media (max-width: 768px) {
-    body { padding-bottom: 68px; }
-    .nihao-fab-ai { bottom: 74px; right: 12px; padding: 10px 14px; font-size: 13px; }
-    .nihao-panda-coach { bottom: 124px; right: 12px; }
+    body:not(:has(#ux-bottom-nav)):not(.nihao-lofi-active) { padding-bottom: 68px; }
     .nihao-mobile-nav {
       position: fixed;
       left: 0;

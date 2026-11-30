@@ -174,6 +174,10 @@ function createGuqinLofiEngine() {
 
 const audioEngine = createGuqinLofiEngine();
 
+export function stopVibeRadio() {
+  audioEngine.stop();
+}
+
 export function applyWorldTheme(themeId) {
   const id = THEMES[themeId] ? themeId : 'jade';
   try { localStorage.setItem(THEME_KEY, id); } catch {}

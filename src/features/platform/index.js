@@ -24,7 +24,7 @@ if (core) {
   initFirebaseGoogleAuth(core);
   initUxPolish(core);
   initVibeAndCommandPalette(core);
-  initZenLofiFocusMode();
+  initZenLofiFocusMode(core);
 
   core.registerTab({
     id: 'ai-flagship-studio',
