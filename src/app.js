@@ -1767,15 +1767,41 @@ if (typeof window !== 'undefined') {
     document.getElementById('drill-next').addEventListener('click', nextDrillQuestion);
   }
 
-  // ---- Speaking Lab (Web Speech Recognition + Shadowing Voice Recorder) ----
-  let mediaRec = null;
-  let recChunks = [];
+  // ---- Speaking Lab (Unified Smart Voice Recorder + Instant A/B Compare + Zero-Key AI Coach) ----
+  let activePracticeCapture = null;
+  let lastRecordingBlob = null;
   let lastRecordingUrl = null;
   let isRecordingVoice = false;
+  let lastSpokenTranscript = '';
+  let lastSpokenMatched = null;
+  let lastSpokenAiHtml = '';
+
+  function resetPracticeVoiceState() {
+    if (activePracticeCapture) {
+      try { activePracticeCapture.cancel ? activePracticeCapture.cancel() : activePracticeCapture.stop(); } catch (_) {}
+      activePracticeCapture = null;
+    }
+    if (lastRecordingUrl) {
+      try { URL.revokeObjectURL(lastRecordingUrl); } catch (_) {}
+      lastRecordingUrl = null;
+    }
+    lastRecordingBlob = null;
+    isRecordingVoice = false;
+    state.isListening = false;
+    lastSpokenTranscript = '';
+    lastSpokenMatched = null;
+    lastSpokenAiHtml = '';
+  }
 
   function renderSpeakingDrill() {
     const item = WS.speakingChallenges[state.speakingIdx % WS.speakingChallenges.length];
-    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const smartMic = window.NihaoSmartMic;
+    const canMic = Boolean(
+      smartMic ||
+      window.SpeechRecognition ||
+      window.webkitSpeechRecognition ||
+      (navigator?.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined')
+    );
     const stage = document.getElementById('drill-stage');
 
     stage.innerHTML = `
@@ -1790,26 +1816,44 @@ if (typeof window !== 'undefined') {
         <div class="speaking-focus">โฟกัส: ${escapeHtml(item.focus)}</div>
 
         <div class="mic-actions">
-          <button type="button" class="btn-speak" id="sp-listen">ฟังต้นฉบับ</button>
-          <button type="button" class="mic-btn" id="sp-mic">พูดเช็คสำเนียง (AI ฟัง)</button>
+          <button type="button" class="btn-secondary" id="sp-listen">🔊 ฟังต้นฉบับ HD</button>
+          <button type="button" class="btn-secondary" id="sp-listen-slow">🐢 ฟังช้าชัดๆ (0.68x)</button>
+          <button type="button" class="mic-btn ${isRecordingVoice ? 'listening' : ''}" id="sp-mic" ${canMic ? '' : 'disabled'}>
+            ${isRecordingVoice ? '⏹ กำลังฟัง... (พูดจบหยุดให้อัตโนมัติ)' : '🎙️ แตะพูดเช็คสำเนียง & อัดเสียง'}
+          </button>
         </div>
+
+        ${isRecordingVoice ? `
+          <div id="sp-live-eq" style="display:flex;justify-content:center;align-items:center;gap:3px;height:28px;margin-bottom:10px">
+            ${Array.from({ length: 16 }, () => '<span class="sp-eq-bar" style="width:4px;height:6px;border-radius:999px;background:linear-gradient(180deg,#34d399,#0ea5e9);transition:height 55ms linear"></span>').join('')}
+          </div>
+        ` : ''}
 
         <div class="transcript-box" id="sp-transcript">
-          ${SpeechRec ? 'กดปุ่มสีแดงแล้วลองออกเสียงภาษาจีนให้ชัดเจน' : 'เบราว์เซอร์นี้ยังไม่รองรับ Speech Recognition (แนะนำใช้ Chrome / Edge)'}
+          ${lastSpokenTranscript
+            ? `ระบบได้ยินว่า: <b class="hanzi-font" style="font-size:20px">${escapeHtml(lastSpokenTranscript)}</b>`
+            : (canMic ? 'กดปุ่มไมค์เพียงครั้งเดียว ระบบจะทั้งตรวจสำเนียงและอัดเสียงไว้ให้ฟังเทียบอัตโนมัติ' : 'เบราว์เซอร์นี้ยังไม่รองรับไมโครโฟน')}
         </div>
-        <div class="drill-feedback" id="sp-fb"></div>
 
-        <!-- Shadowing Voice Recorder Compare -->
-        <div class="shadow-box">
-          <div class="shadow-box-title">โหมด Shadowing · อัดเสียงตัวเองเพื่อฟังเทียบกับต้นฉบับ</div>
-          <div class="shadow-actions">
-            <button type="button" class="rec-btn ${isRecordingVoice ? 'recording' : ''}" id="sh-rec">
-              ${isRecordingVoice ? '■ หยุดอัด' : '● อัดเสียงเรา'}
-            </button>
-            <button type="button" class="btn-secondary" id="sh-play-mine" ${lastRecordingUrl ? '' : 'disabled'}>▶ ฟังเสียงเรา</button>
-            <button type="button" class="btn-primary" id="sh-compare" ${lastRecordingUrl ? '' : 'disabled'}>🔁 เทียบ ต้นฉบับ → เสียงเรา</button>
-          </div>
+        <div class="drill-feedback ${lastSpokenMatched === true ? 'show ok' : lastSpokenMatched === false ? 'show err' : ''}" id="sp-fb">
+          ${lastSpokenMatched === true
+            ? `<b>ยอดเยี่ยม! สำเนียงชัดเจนมาก ✓</b> ระบบจับคำว่า <b class="hanzi-font">${item.hanzi}</b> (${item.pinyin}) ได้ตรงเป๊ะ!`
+            : lastSpokenMatched === false
+              ? `<b>ยังคลาดเคลื่อนเล็กน้อย</b> ระบบได้ยิน "${escapeHtml(lastSpokenTranscript)}" — ลองกดฟังเทียบเสียงตัวเองกับต้นฉบับด้านล่าง แล้วเน้น "${escapeHtml(item.focus)}" อีกครั้งนะ`
+              : ''}
         </div>
+
+        ${lastRecordingUrl && !isRecordingVoice ? `
+          <div class="shadow-box" style="margin-top:10px">
+            <div class="shadow-box-title">🎧 ฟังเทียบเสียงของคุณกับเจ้าของภาษา & วิเคราะห์วรรณยุกต์ลึก</div>
+            <div class="shadow-actions">
+              <button type="button" class="btn-secondary" id="sh-play-mine">▶️ ฟังเสียงเรา</button>
+              <button type="button" class="btn-primary" id="sh-compare">🔀 เทียบ ต้นฉบับ → เสียงเรา</button>
+              <button type="button" class="btn-secondary" id="sp-ai-coach-btn" style="border-color:rgba(124,58,237,0.45)">🤖 ให้ครู AI วิเคราะห์เสียงจริง</button>
+            </div>
+            <div id="sp-ai-coach-box" style="margin-top:10px;text-align:left">${lastSpokenAiHtml}</div>
+          </div>
+        ` : ''}
 
         <div style="display:flex;justify-content:center;gap:10px;margin-top:14px">
           <button type="button" class="btn-secondary" id="sp-prev">← คำก่อนหน้า</button>
@@ -1818,157 +1862,141 @@ if (typeof window !== 'undefined') {
       </div>
     `;
 
-    document.getElementById('sp-listen').addEventListener('click', () => speak(item.hanzi));
-    document.getElementById('sp-prev').addEventListener('click', () => {
+    document.getElementById('sp-listen')?.addEventListener('click', () => speak(item.hanzi));
+    document.getElementById('sp-listen-slow')?.addEventListener('click', () => {
+      if (smartMic?.speakSlow) smartMic.speakSlow(window.NihaoCore, item.hanzi, 0.68);
+      else {
+        const prev = state.rate;
+        state.rate = 0.68;
+        speak(item.hanzi, () => { state.rate = prev; });
+      }
+    });
+    document.getElementById('sp-prev')?.addEventListener('click', () => {
+      resetPracticeVoiceState();
       state.speakingIdx = (state.speakingIdx - 1 + WS.speakingChallenges.length) % WS.speakingChallenges.length;
       renderSpeakingDrill();
     });
-    document.getElementById('sp-next').addEventListener('click', () => {
+    document.getElementById('sp-next')?.addEventListener('click', () => {
+      resetPracticeVoiceState();
       state.speakingIdx = (state.speakingIdx + 1) % WS.speakingChallenges.length;
       renderSpeakingDrill();
     });
 
-    // Shadowing Recorder Wiring
-    document.getElementById('sh-rec').addEventListener('click', async () => {
-      if (isRecordingVoice && mediaRec) {
-        mediaRec.stop();
-        return;
-      }
-      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-        showToast('เบราว์เซอร์นี้ไม่รองรับการอัดเสียง (MediaRecorder)', 'INFO');
-        return;
-      }
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        recChunks = [];
-        mediaRec = new MediaRecorder(stream);
-        mediaRec.ondataavailable = (e) => { if (e.data.size > 0) recChunks.push(e.data); };
-        mediaRec.onstop = () => {
-          stream.getTracks().forEach(t => t.stop());
-          if (lastRecordingUrl) URL.revokeObjectURL(lastRecordingUrl);
-          lastRecordingUrl = URL.createObjectURL(new Blob(recChunks, { type: 'audio/webm' }));
-          isRecordingVoice = false;
-          playChime('ok');
-          renderSpeakingDrill();
-        };
-        mediaRec.start();
-        isRecordingVoice = true;
-        renderSpeakingDrill();
-      } catch {
-        showToast('กรุณาอนุญาตการใช้ไมโครโฟนเพื่ออัดเสียงเทียบ', 'MIC');
-      }
-    });
-
     document.getElementById('sh-play-mine')?.addEventListener('click', () => {
-      if (!lastRecordingUrl) return;
-      new Audio(lastRecordingUrl).play().catch(() => {});
+      if (lastRecordingUrl) new Audio(lastRecordingUrl).play().catch(() => {});
     });
-
     document.getElementById('sh-compare')?.addEventListener('click', () => {
       if (!lastRecordingUrl) return;
-      speak(item.hanzi, () => {
-        setTimeout(() => { new Audio(lastRecordingUrl).play().catch(() => {}); }, 350);
-      });
+      if (smartMic?.playVoiceCompare) {
+        smartMic.playVoiceCompare(window.NihaoCore, item.hanzi, lastRecordingUrl);
+      } else {
+        speak(item.hanzi, () => {
+          setTimeout(() => { new Audio(lastRecordingUrl).play().catch(() => {}); }, 280);
+        });
+      }
     });
 
-    const micBtn = document.getElementById('sp-mic');
-    if (!SpeechRec) {
-      micBtn.disabled = true;
-      micBtn.style.opacity = '0.5';
-      return;
-    }
-
-    micBtn.addEventListener('click', () => {
-      if (state.isListening) return;
-      const rec = new SpeechRec();
-      rec.lang = 'zh-CN';
-      rec.interimResults = false;
-      rec.maxAlternatives = 3;
-
-      state.isListening = true;
-      micBtn.classList.add('listening');
-      micBtn.textContent = '🔴 กำลังฟังเสียงคุณ... พูดเลย!';
-      const trBox = document.getElementById('sp-transcript');
-      const fb = document.getElementById('sp-fb');
-      trBox.textContent = 'กำลังรับฟังเสียงภาษาจีน...';
-      fb.className = 'drill-feedback';
-
-      rec.onresult = (event) => {
-        const alts = Array.from(event.results[0]).map(r => r.transcript.replace(/[。，！？\s]/g, ''));
-        const heard = alts[0] || '';
-        trBox.innerHTML = `ระบบได้ยินว่า: <b class="hanzi-font" style="font-size:20px">${escapeHtml(heard)}</b>`;
-
-        const matched = alts.some(txt => item.accept.some(acc => txt.includes(acc)));
-        if (matched) {
-          state.drillStreak++;
-          state.progress.drillCorrect++;
-          saveProgress();
-          fb.className = 'drill-feedback show ok';
-          fb.innerHTML = `<b>ยอดเยี่ยม! สำเนียงชัดเจนมาก ✓</b> ระบบจับคำว่า <b class="hanzi-font">${item.hanzi}</b> (${item.pinyin}) ได้ตรงเป๊ะ! <div style="margin-top:8px"><button type="button" class="btn-secondary" id="sp-ai-coach-btn" style="font-size:12px;padding:4px 10px">🎙️ ให้ครู AI แนะนำวิธีออกเสียงให้เป๊ะขึ้น</button></div><div id="sp-ai-coach-box"></div>`;
-        } else {
-          state.drillStreak = 0;
-          fb.className = 'drill-feedback show err';
-          fb.innerHTML = `<b>ยังคลาดเคลื่อนเล็กน้อย</b> ระบบได้ยิน "${escapeHtml(heard)}" — ลองกดฟังต้นฉบับแล้วเน้น "${escapeHtml(item.focus)}" อีกครั้งนะ <div style="margin-top:8px"><button type="button" class="btn-primary" id="sp-ai-coach-btn" style="font-size:12px;padding:4px 10px">🎙️ ให้ครู AI วิเคราะห์จุดเพี้ยน & วิธีวางลิ้น</button></div><div id="sp-ai-coach-box"></div>`;
-        }
-
-        document.getElementById('sp-ai-coach-btn')?.addEventListener('click', async () => {
-          const btn = document.getElementById('sp-ai-coach-btn');
-          const box = document.getElementById('sp-ai-coach-box');
-          if (!authState.user) {
-            showToast('กรุณาเข้าสู่ระบบก่อนใช้ครู AI วิเคราะห์การออกเสียง', 'LOGIN');
-            openAuthModal();
-            return;
-          }
-          if (btn) { btn.disabled = true; btn.textContent = 'กำลังวิเคราะห์สำเนียง...'; }
-          try {
-            const res = await fetch('/api/ai/tutor', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              credentials: 'same-origin',
-              body: JSON.stringify({
-                mode: 'pronunciation',
-                targetHz: item.hanzi,
-                targetPy: item.pinyin,
-                heardHz: heard
-              })
-            });
-            const data = await res.json().catch(() => ({}));
-            if (data.usage) state.aiUsage = data.usage;
-            if (!res.ok || !data.coaching) throw new Error(data.error || 'ไม่สามารถวิเคราะห์เสียงได้ชั่วคราว');
-            const c = data.coaching;
-            if (box) {
-              box.innerHTML = `
-                <div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--sys-fill-2);text-align:left;font-size:13px;line-height:1.55">
-                  <div><b>🎯 คะแนนความชัด: ${Number(c.score || 0)}/100</b> · ${escapeHtml(c.summary)}</div>
-                  <div style="margin-top:4px"><b>👅 วิธีวางลิ้น/วรรณยุกต์:</b> ${escapeHtml(c.mouthTip)}</div>
-                  ${c.drill ? `<div style="margin-top:4px;color:var(--sys-accent-text)"><b>🗣️ ซ้อมตามนี้:</b> ${escapeHtml(c.drill)}</div>` : ''}
-                </div>
-              `;
-            }
-            if (btn) btn.remove();
-          } catch (err) {
-            if (btn) { btn.disabled = false; btn.textContent = '🎙️ ลองวิเคราะห์อีกครั้ง'; }
-            showToast(err.message || 'ครู AI ไม่พร้อมใช้งานชั่วคราว', 'AI');
-          }
+    document.getElementById('sp-ai-coach-btn')?.addEventListener('click', async () => {
+      const btn = document.getElementById('sp-ai-coach-btn');
+      const box = document.getElementById('sp-ai-coach-box');
+      if (!lastRecordingBlob || !smartMic?.requestAiPronunciationCoach) return;
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ ครู AI กำลังฟังเสียงคุณ...'; }
+      try {
+        const ev = await smartMic.requestAiPronunciationCoach({
+          audioBlob: lastRecordingBlob,
+          targetHz: item.hanzi,
+          targetPy: item.pinyin,
+          targetTh: item.meaning,
+          context: `Focus: ${item.focus}`
         });
-      };
+        lastSpokenAiHtml = smartMic.renderAiCoachCardHtml(window.NihaoCore, ev);
+        if (box) box.innerHTML = lastSpokenAiHtml;
+        if (btn) { btn.disabled = false; btn.textContent = '✓ วิเคราะห์แล้ว (กดซ้ำได้)'; }
+      } catch (err) {
+        if (btn) { btn.disabled = false; btn.textContent = '🤖 ลองให้ครู AI วิเคราะห์อีกครั้ง'; }
+        showToast(err?.message || 'ครู AI ไม่พร้อมใช้งานชั่วคราว', 'AI');
+      }
+    });
 
-      rec.onerror = (ev) => {
-        const msg = ev.error === 'not-allowed'
-          ? 'กรุณาอนุญาตการใช้ไมโครโฟนในเบราว์เซอร์ก่อนฝึกพูด'
-          : ev.error === 'no-speech'
-            ? 'ไม่ได้ยินเสียงพูด ลองกดปุ่มแล้วพูดใกล้ไมโครโฟนมากขึ้น'
-            : `เกิดข้อผิดพลาดจากไมโครโฟน (${ev.error})`;
-        trBox.textContent = msg;
-      };
+    document.getElementById('sp-mic')?.addEventListener('click', () => {
+      if (isRecordingVoice && activePracticeCapture) {
+        activePracticeCapture.stop();
+        return;
+      }
+      if (!smartMic?.startSmartVoiceCapture) {
+        showToast('กำลังโหลดโมดูลเสียงอัจฉริยะ กรุณาลองอีกครั้ง', 'MIC');
+        return;
+      }
+      if (lastRecordingUrl) {
+        try { URL.revokeObjectURL(lastRecordingUrl); } catch (_) {}
+        lastRecordingUrl = null;
+      }
+      lastRecordingBlob = null;
+      lastSpokenTranscript = '';
+      lastSpokenMatched = null;
+      lastSpokenAiHtml = '';
 
-      rec.onend = () => {
-        state.isListening = false;
-        micBtn.classList.remove('listening');
-        micBtn.textContent = '🎤 กดเพื่อพูดใส่ไมค์';
-      };
+      activePracticeCapture = smartMic.startSmartVoiceCapture({
+        lang: 'zh-CN',
+        onStart: () => {
+          isRecordingVoice = true;
+          state.isListening = true;
+          renderSpeakingDrill();
+        },
+        onMeter: ({ levels }) => {
+          const bars = stage.querySelectorAll('.sp-eq-bar');
+          bars.forEach((b, idx) => {
+            b.style.height = `${Math.round(5 + (levels[idx] ?? 0.12) * 22)}px`;
+          });
+        },
+        onInterim: (liveTxt) => {
+          const trBox = document.getElementById('sp-transcript');
+          if (trBox) trBox.innerHTML = `กำลังได้ยิน: <b class="hanzi-font" style="font-size:20px;color:var(--sys-accent-text)">${escapeHtml(liveTxt)}</b>`;
+        },
+        onProcessing: (msg) => {
+          const trBox = document.getElementById('sp-transcript');
+          if (trBox) trBox.textContent = `⏳ ${msg}`;
+        },
+        onComplete: ({ transcript, alts, audioBlob, audioUrl }) => {
+          isRecordingVoice = false;
+          state.isListening = false;
+          activePracticeCapture = null;
+          lastRecordingBlob = audioBlob;
+          lastRecordingUrl = audioUrl;
 
-      rec.start();
+          const cleanedAlts = (alts?.length ? alts : [transcript || ''])
+            .map((t) => String(t || '').replace(/[。，！？\s]/g, ''))
+            .filter(Boolean);
+          lastSpokenTranscript = cleanedAlts[0] || transcript || '';
+
+          if (lastSpokenTranscript) {
+            const matched = cleanedAlts.some((txt) => item.accept.some((acc) => txt.includes(acc)));
+            lastSpokenMatched = matched;
+            if (matched) {
+              state.drillStreak++;
+              state.progress.drillCorrect++;
+              ensureTodayDaily(state.progress).drills++;
+              playChime('ok');
+              saveProgress('ฝึกพูดสำเนียงผ่าน');
+            } else {
+              state.drillStreak = 0;
+              playChime('err');
+            }
+          }
+          renderSpeakingDrill();
+        },
+        onError: (msg, partial) => {
+          isRecordingVoice = false;
+          state.isListening = false;
+          activePracticeCapture = null;
+          if (partial?.audioBlob) {
+            lastRecordingBlob = partial.audioBlob;
+            lastRecordingUrl = partial.audioUrl;
+          }
+          showToast(msg, 'MIC');
+          renderSpeakingDrill();
+        }
+      });
     });
   }
 

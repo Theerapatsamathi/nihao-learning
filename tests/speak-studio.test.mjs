@@ -16,6 +16,10 @@ import {
   getDueReviewItems,
   updateReviewItem
 } from '../src/features/speak-studio/scoring.js';
+import {
+  speakSlow,
+  renderAiCoachCardHtml
+} from '../src/features/speak-studio/speech.js';
 
 test('data packs meet minimum counts and structure', () => {
   assert.ok(ROLEPLAY_SCENARIOS.length >= 10, 'at least 10 roleplay scenarios');
@@ -114,4 +118,41 @@ test('Smart Review due filtering and streak update', () => {
   const updated = updateReviewItem(due[0], true, '2026-11-24', '2026-11-23');
   assert.equal(updated.streak, 1);
   assert.equal(updated.dueDate, '2026-11-24');
+});
+
+test('speakSlow preserves and restores core.state.rate via HD core.speak', () => {
+  let spokenRate = null;
+  let ended = false;
+  const mockCore = {
+    state: { rate: 0.85 },
+    speak(_zh, onEnd) {
+      spokenRate = this.state.rate;
+      onEnd?.();
+    }
+  };
+  speakSlow(mockCore, '你好', 0.68, () => { ended = true; });
+  assert.equal(spokenRate, 0.68);
+  assert.equal(mockCore.state.rate, 0.85);
+  assert.equal(ended, true);
+});
+
+test('renderAiCoachCardHtml renders scores, heard text, and tips safely', () => {
+  const html = renderAiCoachCardHtml(
+    { escapeHtml: (s) => String(s).replace(/</g, '&lt;') },
+    {
+      overallScore: 88,
+      tonesScore: 85,
+      fluencyScore: 90,
+      naturalnessScore: 89,
+      heardHz: '你好',
+      heardPy: 'nǐ hǎo',
+      toneFeedback: 'เสียง 3 ชัดเจนดีมาก',
+      tip: 'ลองเชื่อมจังหวะให้ลื่นขึ้นเล็กน้อย',
+      naturalAlternative: '你好呀！'
+    }
+  );
+  assert.ok(html.includes('88%'));
+  assert.ok(html.includes('85%'));
+  assert.ok(html.includes('你好'));
+  assert.ok(html.includes('เสียง 3 ชัดเจนดีมาก'));
 });

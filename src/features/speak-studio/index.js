@@ -62,6 +62,8 @@ if (core && typeof core.registerTab === 'function') {
     const stage = host.querySelector('#ss-stage');
     const renderActive = () => {
       if (activeSub !== 'tone') toneGraphCtrl.stop?.();
+      if (activeSub !== 'shadowing') shadowingCtrl.stop?.();
+      if (activeSub !== 'review') smartReviewCtrl.stop?.();
       if (activeSub === 'roleplay') roleplayCtrl.render(stage);
       else if (activeSub === 'freetalk') freeTalkCtrl.render(stage);
       else if (activeSub === 'shadowing') shadowingCtrl.render(stage);

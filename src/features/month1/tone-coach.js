@@ -1,6 +1,6 @@
 // Interactive Visual Tone Pitch Coach & Deep Pronunciation Diagnostic UI
 import { detectPitchYIN, splitPinyinSyllables, stripToneAndNumber, idealToneContour } from '../speak-studio/scoring.js';
-import { hasSpeechRecognition, startSpeechRecognition, getCharPinyinMap } from '../speak-studio/speech.js';
+import { hasSpeechRecognition, startSpeechRecognition, getCharPinyinMap, requestAiPronunciationCoach, playVoiceCompare } from '../speak-studio/speech.js';
 import { TONE_COACH_PACKS, buildDetailedPronunciationReport } from './tone-coach-logic.js';
 import { colorizePinyin, renderMicWaveHtml } from './ux-utils.js';
 import { getSavedGeminiKey } from './live-voice-call.js';
@@ -161,7 +161,8 @@ export function renderToneCoachRunner(core, host, onExit) {
             </button>
             ${renderMicWaveHtml(recording)}
             ${lastAudioUrl ? `<button type="button" class="btn-secondary" id="tc-play-me">▶️ ฟังเสียงตัวเอง</button>` : ''}
-            ${lastAudioBlob ? `<button type="button" class="btn-primary m1-ai-btn" id="tc-ai-coach" ${aiCoachLoading ? 'disabled' : ''}>${aiCoachLoading ? '⏳ ครู Gemini กำลังฟัง...' : '🤖 ให้ครู Gemini ฟังเสียงจริง'}</button>` : ''}
+            ${lastAudioUrl ? `<button type="button" class="btn-secondary" id="tc-compare-me">🔀 เทียบ ต้นฉบับ → เสียงคุณ</button>` : ''}
+            ${lastAudioBlob ? `<button type="button" class="btn-primary m1-ai-btn" id="tc-ai-coach" ${aiCoachLoading ? 'disabled' : ''}>${aiCoachLoading ? '⏳ ครู AI กำลังฟัง...' : '🤖 ให้ครู AI ฟังเสียงจริง'}</button>` : ''}
           </div>
         </div>
 
@@ -245,45 +246,57 @@ export function renderToneCoachRunner(core, host, onExit) {
     host.querySelector('#tc-play-me')?.addEventListener('click', () => {
       if (lastAudioUrl) new Audio(lastAudioUrl).play().catch(() => {});
     });
+    host.querySelector('#tc-compare-me')?.addEventListener('click', () => {
+      playVoiceCompare(core, item.hz, lastAudioUrl);
+    });
     host.querySelector('#tc-ai-coach')?.addEventListener('click', async () => {
-      const apiKey = getSavedGeminiKey();
-      if (!apiKey) {
-        core.showToast('กรุณากรอก Gemini API Key ในหน้า "📞 โทรคุยสดครูจีน AI" ก่อนครับ');
-        return;
-      }
-      if (!lastAudioBlob) return;
+      if (!lastAudioBlob || aiCoachLoading) return;
       aiCoachLoading = true;
       aiCoachText = '';
       render();
       try {
-        const b64 = await new Promise((resolve, reject) => {
-          const fr = new FileReader();
-          fr.onload = () => resolve(String(fr.result || '').split(',')[1] || '');
-          fr.onerror = reject;
-          fr.readAsDataURL(lastAudioBlob);
+        // Primary: Zero-key Cloud Run Vertex Gemini Multimodal Audio endpoint (/api/ai/speak-audio)
+        const ev = await requestAiPronunciationCoach({
+          audioBlob: lastAudioBlob,
+          targetHz: item.hz,
+          targetPy: item.py,
+          targetTh: item.th,
+          context: 'Visual Tone Pitch Coach'
         });
-        const prompt = `คุณคือครูสอนออกเสียงภาษาจีนกลางสำหรับคนไทย ผู้เรียนเพิ่งพูดประโยค: "${item.hz}" (${item.py} - ${item.th})
-ช่วยฟังเสียงจริงที่แนบมา แล้ววิเคราะห์เป็นภาษาไทยแบบละเอียดแต่กระชับ:
-1. คะแนนความเหมือนเจ้าของภาษา (0-100%)
-2. จุดที่ออกเสียงดีแล้ว
-3. จุดที่ต้องแก้แยกทีละพยางค์ (วรรณยุกต์ / พยัญชนะ / สระ / จังหวะ)
-4. ทริคฝึกให้เป๊ะทันทีใน 1 นาที`;
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{
-              parts: [
-                { text: prompt },
-                { inline_data: { mime_type: lastAudioBlob.type || 'audio/webm', data: b64 } }
-              ]
-            }]
-          })
-        });
-        const data = await res.json();
-        aiCoachText = data?.candidates?.[0]?.content?.parts?.[0]?.text || (data?.error?.message ? `⚠️ ${data.error.message}` : 'ไม่สามารถวิเคราะห์เสียงได้ ลองใหม่อีกครั้งครับ');
-      } catch (e) {
-        aiCoachText = `⚠️ เกิดข้อผิดพลาด: ${e?.message || 'เชื่อมต่อ Gemini ไม่สำเร็จ'}`;
+        aiCoachText = [
+          `🎯 คะแนนรวม: ${ev.overallScore}% (วรรณยุกต์ ${ev.tonesScore}% · ความลื่นไหล ${ev.fluencyScore}% · ความเป็นธรรมชาติ ${ev.naturalnessScore}%)`,
+          ev.heardHz ? `👂 เสียงที่ครูได้ยิน: ${ev.heardHz} (${ev.heardPy || ''})` : '',
+          `🎵 วรรณยุกต์ & จุดออกเสียง: ${ev.toneFeedback || ''}`,
+          `💡 ทริคฝึกให้เป๊ะทันที: ${ev.tip || ''}`,
+          ev.naturalAlternative ? `✨ สำนวนธรรมชาติเจ้าของภาษา: ${ev.naturalAlternative}` : ''
+        ].filter(Boolean).join('\n');
+      } catch (cloudErr) {
+        // Optional fallback to user-saved Gemini API key if running purely offline/static without Cloud Run
+        const apiKey = getSavedGeminiKey();
+        if (!apiKey) {
+          aiCoachText = `⚠️ ${cloudErr?.message || 'ครู AI ไม่พร้อมใช้งานในขณะนี้'}`;
+        } else {
+          try {
+            const b64 = await new Promise((resolve, reject) => {
+              const fr = new FileReader();
+              fr.onload = () => resolve(String(fr.result || '').split(',')[1] || '');
+              fr.onerror = reject;
+              fr.readAsDataURL(lastAudioBlob);
+            });
+            const prompt = `คุณคือครูสอนออกเสียงภาษาจีนกลางสำหรับคนไทย ผู้เรียนเพิ่งพูดประโยค: "${item.hz}" (${item.py} - ${item.th})\nวิเคราะห์สั้นกระชับ: 1.คะแนน 0-100% 2.จุดที่ดีแล้ว 3.จุดแก้วรรณยุกต์/พยัญชนะ 4.ทริคฝึกใน 1 นาที`;
+            const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: lastAudioBlob.type || 'audio/webm', data: b64 } }] }]
+              })
+            });
+            const data = await res.json();
+            aiCoachText = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'ไม่สามารถวิเคราะห์เสียงได้ ลองใหม่อีกครั้งครับ';
+          } catch (e) {
+            aiCoachText = `⚠️ เกิดข้อผิดพลาด: ${e?.message || 'เชื่อมต่อ AI ไม่สำเร็จ'}`;
+          }
+        }
       } finally {
         aiCoachLoading = false;
         render();

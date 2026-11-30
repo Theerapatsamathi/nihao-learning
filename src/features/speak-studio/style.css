@@ -406,3 +406,170 @@
   .ss-metrics { grid-template-columns: 1fr; }
   .ss-subnav-btn { font-size: 12px; padding: 8px 8px; min-width: 90px; }
 }
+
+/* ==========================================================================
+   Smart Voice Recorder 2.0, Live Equalizer, A/B Voice Compare & Auto-Flow
+   ========================================================================== */
+.ss-autoflow-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--sys-radius-md);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(14, 165, 233, 0.10));
+  border: 1px solid rgba(16, 185, 129, 0.30);
+}
+
+.ss-autoflow-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sys-label);
+}
+
+.ss-voice-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 22px 16px;
+  border-radius: var(--sys-radius-lg);
+  background: var(--sys-surface-2);
+  border: 1.5px solid var(--sys-separator);
+  text-align: center;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.ss-voice-stage.is-recording {
+  border-color: var(--sys-green);
+  box-shadow: 0 0 0 4px rgba(52, 199, 89, 0.15);
+}
+
+.ss-voice-stage.is-speaking-tts {
+  border-color: var(--sys-accent);
+  box-shadow: 0 0 0 4px var(--sys-accent-tint);
+}
+
+.ss-smart-mic-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 220px;
+  padding: 13px 24px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(16, 185, 129, 0.32);
+  transition: transform 0.15s var(--sys-ease), box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.ss-smart-mic-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px rgba(16, 185, 129, 0.42);
+}
+
+.ss-smart-mic-btn.is-recording {
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+  box-shadow: 0 8px 24px rgba(239, 68, 68, 0.38);
+  animation: ss-pulse 1.2s infinite;
+}
+
+.ss-live-eq {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 30px;
+  padding: 0 8px;
+}
+
+.ss-live-eq-bar {
+  width: 4px;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #34d399, #0ea5e9);
+  transition: height 55ms linear;
+}
+
+.ss-interim-pill {
+  min-height: 28px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: var(--sys-surface);
+  border: 1px solid var(--sys-separator);
+  font-size: 14px;
+  color: var(--sys-label);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ss-compare-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--sys-radius-md);
+  background: var(--sys-surface);
+  border: 1px solid var(--sys-separator);
+  width: 100%;
+}
+
+.ss-mini-contour {
+  width: 100%;
+  max-width: 520px;
+  height: 92px;
+  border-radius: 10px;
+  background: var(--sys-surface);
+  border: 1px solid var(--sys-separator);
+  display: block;
+}
+
+.ss-ai-coach-card {
+  padding: 14px 16px;
+  border-radius: var(--sys-radius-md);
+  background: linear-gradient(135deg, rgba(124, 58, 237, 0.10), rgba(14, 165, 233, 0.08));
+  border: 1px solid rgba(124, 58, 237, 0.32);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ss-ai-coach-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ss-ai-subscores {
+  display: inline-flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--sys-label-2);
+}
+
+.ss-ai-subscores b {
+  color: var(--sys-label);
+}
+
+.ss-ai-coach-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--sys-label);
+}
