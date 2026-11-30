@@ -291,6 +291,7 @@ export function renderVibeStudio(core, host) {
           <div class="ss-actions" style="margin-top:12px;flex-wrap:wrap;gap:8px">
             <button type="button" class="btn-primary" id="vs-play">${audioEngine.isPlaying() ? '⏹️ หยุดเพลงกู่เจิง' : '▶️ เปิดเพลงกู่เจิง Lo-Fi'}</button>
             <button type="button" class="btn-secondary" id="vs-rain">${audioEngine.isRainOn() ? '🌧️ ปิดเสียงฝนตก' : '🌧️ เพิ่มเสียงฝนตกเบาๆ'}</button>
+            <button type="button" class="btn-secondary" id="vs-open-full-lofi" style="border-color:rgba(110,231,183,0.45);color:#6ee7b7">🍵 เปิดโหมดจีน Guofeng Lofi เต็มจอ (8 ภาพถ่ายจริง)</button>
           </div>
           <div style="margin-top:12px;display:flex;align-items:center;gap:10px">
             <span style="font-size:12px;opacity:0.85">🔊 ความดัง:</span>
@@ -392,6 +393,7 @@ export function renderVibeStudio(core, host) {
     });
 
     host.querySelector('#vs-open-cmdk')?.addEventListener('click', () => openCommandPalette(core));
+    host.querySelector('#vs-open-full-lofi')?.addEventListener('click', () => window.NihaoLofiMode?.enter?.());
   }
 
   render();

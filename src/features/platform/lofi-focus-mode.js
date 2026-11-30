@@ -1,41 +1,129 @@
-// Zen Lofi Focus Mode (lofi.co + Apple Glass style):
-// - 4 Full-Screen Cozy Anime Chinese Lofi Scenes (sunset-room, night-city, starry-desk, rainy-tea) + AI Scene Studio
-// - 4 Canvas 60fps Floating Effects (fireflies, rain, petals, lanterns) + Off option + Resize-safe
-// - 4 Mixable Ambient Sound Engines (Guqin Pentatonic Lo-Fi, Soft Rain, Fireplace Crackle, Bamboo Wind) + Master Volume
+// Zen Chinese Guofeng Lofi Focus Mode (国风 Lo-Fi · Cinematic Real Photography + Apple Glass):
+// - 8 Curated Photorealistic 35mm Chinese Scenes (4 Traditional & Zen + 4 Modern Cozy China) + Photorealistic AI Studio
+// - 6 Canvas 60fps Atmospheric Effects (Eave Rain, Beijing Snow, Bamboo Leaves, Peach Petals, Sky Lanterns, Fireflies) + Off
+// - 5 Authentic Chinese Guofeng Lofi Stations (Guzheng, Dizi Flute, Zen Guqin, Shanghai Pipa, Moonlight Erhu)
+// - 6 Mixable Chinese Ambient Layers (Eave Rain, Hot Tea Kettle, Jade Wind Chimes, Bamboo Breeze, Hearth Fire, Vinyl Dust)
 // - True Distraction-Free Focus Mode: preserves inner lesson sidebars/headers, unifies dark frosted-glass contrast,
-//   provides a subtle top lesson switcher + sleek single-row collapsible dock with floating popovers.
+//   provides a subtle top lesson switcher + sleek single-row collapsible dock.
 
 import { stopVibeRadio } from './vibe-studio.js';
+import { LOFI_STATIONS, AMBIENT_CHANNELS, createChineseLofiStudio } from './lofi-audio-engine.js';
 
-const SCENES = [
-  { id: 'sunset-room', label: '🌇 ห้องยามเย็น', short: '🌇 ห้องเย็น', img: '/lofi/sunset-room.jpg', defaultFx: 'petals' },
-  { id: 'night-city', label: '🌃 เมืองยามค่ำ', short: '🌃 เมืองคืน', img: '/lofi/night-city.jpg', defaultFx: 'lanterns' },
-  { id: 'starry-desk', label: '🌌 โต๊ะดูดาว', short: '🌌 คืนดาวตก', img: '/lofi/starry-desk.jpg', defaultFx: 'fireflies' },
-  { id: 'rainy-tea', label: '🌧️ โรงน้ำชาฝนพรำ', short: '🌧️ ร้านชาฝน', img: '/lofi/rainy-tea.jpg', defaultFx: 'rain' }
+const PREF_KEY = 'nihao_lofi_prefs_v2';
+
+export const LOFI_SCENES = [
+  // Traditional & Zen China (จีนคลาสสิก & เซน)
+  {
+    id: 'suzhou-teahouse',
+    cat: 'classic',
+    icon: '🍵',
+    label: 'โรงน้ำชาซูโจว · 江南茶馆',
+    short: '🍵 โรงชาซูโจว',
+    img: '/lofi/suzhou-teahouse.jpg',
+    defaultFx: 'rain',
+    recStation: 'jiangnan-guzheng'
+  },
+  {
+    id: 'scholar-study',
+    cat: 'classic',
+    icon: '🖌️',
+    label: 'ห้องหนังสือพู่กันจีน · 古韵书房',
+    short: '🖌️ ห้องพู่กันจีน',
+    img: '/lofi/scholar-study.jpg',
+    defaultFx: 'bamboo',
+    recStation: 'zen-guqin'
+  },
+  {
+    id: 'beijing-snow',
+    cat: 'classic',
+    icon: '❄️',
+    label: 'เรือนปักกิ่งหิมะโปรย · 故宫瑞雪',
+    short: '❄️ ปักกิ่งหิมะ',
+    img: '/lofi/beijing-snow.jpg',
+    defaultFx: 'snow',
+    recStation: 'erhu-moon'
+  },
+  {
+    id: 'misty-pavilion',
+    cat: 'classic',
+    icon: '🏔️',
+    label: 'ศาลาหมอกหวงซาน · 云海松亭',
+    short: '🏔️ เขาหวงซาน',
+    img: '/lofi/misty-pavilion.jpg',
+    defaultFx: 'bamboo',
+    recStation: 'bamboo-dizi'
+  },
+  // Modern Cozy & Scenic China (จีนร่วมสมัยสุดชิล)
+  {
+    id: 'shanghai-bund',
+    cat: 'modern',
+    icon: '🌃',
+    label: 'คาเฟ่ฝนพรำไว่ทาน · 外滩夜雨',
+    short: '🌃 ไว่ทานเซี่ยงไฮ้',
+    img: '/lofi/shanghai-bund.jpg',
+    defaultFx: 'rain',
+    recStation: 'shanghai-pipa'
+  },
+  {
+    id: 'chongqing-glow',
+    cat: 'modern',
+    icon: '🏮',
+    label: 'ไฟหงหยาต้ง ฉงชิ่ง · 山城灯火',
+    short: '🏮 ฉงชิ่งยามค่ำ',
+    img: '/lofi/chongqing-glow.jpg',
+    defaultFx: 'lanterns',
+    recStation: 'shanghai-pipa'
+  },
+  {
+    id: 'chengdu-loft',
+    cat: 'modern',
+    icon: '🎋',
+    label: 'ร้านหนังสือไม้เฉิงตู · 成都书阁',
+    short: '🎋 ร้านหนังสือเฉิงตู',
+    img: '/lofi/chengdu-loft.jpg',
+    defaultFx: 'fireflies',
+    recStation: 'bamboo-dizi'
+  },
+  {
+    id: 'westlake-sunset',
+    cat: 'modern',
+    icon: '🌅',
+    label: 'ริมทะเลสาบซีหู · 西湖晚照',
+    short: '🌅 ทะเลสาบซีหู',
+    img: '/lofi/westlake-sunset.jpg',
+    defaultFx: 'petals',
+    recStation: 'jiangnan-guzheng'
+  }
 ];
 
 const FX_MODES = [
-  { id: 'fireflies', label: '✨ หิ่งห้อย' },
   { id: 'rain', label: '🌧️ ฝนโปรย' },
+  { id: 'snow', label: '❄️ หิมะปักกิ่ง' },
+  { id: 'bamboo', label: '🍃 ใบไผ่พลิ้ว' },
   { id: 'petals', label: '🌸 กลีบดอกท้อ' },
   { id: 'lanterns', label: '🏮 โคมลอย' },
+  { id: 'fireflies', label: '✨ หิ่งห้อย' },
   { id: 'off', label: '🚫 ปิดเอฟเฟกต์' }
 ];
 
-const SOUND_CHANNELS = [
-  { id: 'guqin', icon: '🎵', label: 'พิณกู่เจิง', sub: 'Pentatonic Lo-Fi' },
-  { id: 'rain', icon: '🌧️', label: 'เสียงฝนพรำ', sub: 'Soft Rain' },
-  { id: 'fire', icon: '🔥', label: 'เตาผิงอุ่น', sub: 'Cozy Crackle' },
-  { id: 'wind', icon: '🌙', label: 'ลมป่าไผ่', sub: 'Night Breeze' }
+const AI_PHOTO_PRESETS = [
+  {
+    label: '🏮 ตรอกโคมแดงลี่เจียง',
+    prompt: 'Quiet cobblestone alley in Lijiang Old Town at twilight after rain, warm red silk lanterns reflecting on wet stones, wooden tea shop veranda'
+  },
+  {
+    label: '🍵 ไร่ชาหลงจิ่งยามเช้า',
+    prompt: 'Wooden tea terrace overlooking misty Longjing green tea terraces in Hangzhou at sunrise, steaming porcelain cup of tea on dark wood table'
+  },
+  {
+    label: '🏯 กำแพงเมืองจีนหมอกเย็น',
+    prompt: 'Peaceful ancient stone watchtower window overlooking the Great Wall of China winding through misty autumn mountains at golden dusk'
+  },
+  {
+    label: '🌃 ห้องสมุดกระจกเซี่ยงไฮ้',
+    prompt: 'Warm wooden study desk with brass lamp inside a quiet high-rise library in Shanghai at night, panoramic city lights bokeh outside glass window'
+  }
 ];
-
-const AI_SCENE_PRESETS = [
-  { label: '❄️ คาเฟ่หิมะฮาร์บิน', prompt: 'Cozy wooden cafe in snowy Harbin at night, warm lantern glow, steaming tea cup on desk' },
-  { label: '🏮 ศาลาริมน้ำซูโจว', prompt: 'Traditional Suzhou canal pavilion at twilight, glowing red lanterns reflecting on calm water' },
-  { label: '🎋 ห้องอ่านหนังสือป่าไผ่', prompt: 'Peaceful Chinese study room overlooking misty bamboo forest at sunset, warm desk lamp' }
-];
-
-const PENTATONIC = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25];
 
 const LOFI_CSS = `
   /* --- Full-screen Scenic Backdrop & Weather Canvas --- */
@@ -55,7 +143,7 @@ const LOFI_CSS = `
     content: '';
     position: absolute;
     inset: 0;
-    background: linear-gradient(180deg, rgba(11, 17, 32, 0.36) 0%, rgba(11, 17, 32, 0.24) 45%, rgba(11, 17, 32, 0.62) 100%);
+    background: linear-gradient(180deg, rgba(11, 17, 32, 0.34) 0%, rgba(11, 17, 32, 0.20) 45%, rgba(11, 17, 32, 0.60) 100%);
   }
   #nihao-lofi-fx {
     position: fixed;
@@ -224,7 +312,7 @@ const LOFI_CSS = `
     z-index: 260 !important;
   }
 
-  /* Scenic Eye-Break Mode: hide study card & topbar, keep anime scene + particles + dock */
+  /* Scenic Eye-Break Mode: hide study card & topbar, keep photo scene + particles + dock */
   body.nihao-lofi-active.nihao-lofi-scenic .app-shell,
   body.nihao-lofi-active.nihao-lofi-scenic main.main-content,
   body.nihao-lofi-active.nihao-lofi-scenic #nihao-lofi-topbar {
@@ -485,15 +573,15 @@ const LOFI_CSS = `
     font-weight: 700;
   }
 
-  /* --- Floating Dock Popover Panel (Scene / Sound Mixer / Pomodoro) --- */
+  /* --- Floating Dock Popover Panel (8 Photo Scenes / 5 Guofeng Stations + 6 Ambients / Pomodoro) --- */
   #nihao-lofi-popover {
     position: fixed;
     left: 50%;
     bottom: calc(max(14px, env(safe-area-inset-bottom)) + 58px);
     transform: translateX(-50%);
     z-index: 155;
-    width: min(410px, calc(100vw - 20px));
-    max-height: min(72vh, 520px);
+    width: min(460px, calc(100vw - 20px));
+    max-height: min(76vh, 580px);
     overflow-y: auto;
     display: none;
     flex-direction: column;
@@ -541,6 +629,27 @@ const LOFI_CSS = `
     color: #94a3b8;
     margin-bottom: 6px;
   }
+  .lofi-cat-tabs {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+  }
+  .lofi-cat-btn {
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: #cbd5e1;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .lofi-cat-btn.on {
+    background: rgba(56, 189, 248, 0.22);
+    border-color: #7dd3fc;
+    color: #ffffff;
+  }
   .lofi-scene-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -548,7 +657,7 @@ const LOFI_CSS = `
   }
   .lofi-scene-card {
     position: relative;
-    height: 64px;
+    height: 68px;
     border-radius: 12px;
     border: 1.5px solid rgba(255, 255, 255, 0.16);
     background-size: cover;
@@ -565,23 +674,24 @@ const LOFI_CSS = `
     content: '';
     position: absolute;
     inset: 0;
-    background: linear-gradient(180deg, rgba(15, 23, 42, 0.10) 0%, rgba(15, 23, 42, 0.82) 100%);
+    background: linear-gradient(180deg, rgba(15, 23, 42, 0.08) 0%, rgba(15, 23, 42, 0.84) 100%);
   }
   .lofi-scene-card span {
     position: relative;
     z-index: 1;
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 700;
     color: #f8fafc;
-    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.72);
+    line-height: 1.25;
   }
   .lofi-scene-card:hover {
     transform: translateY(-1px);
-    border-color: rgba(255, 255, 255, 0.42);
+    border-color: rgba(255, 255, 255, 0.45);
   }
   .lofi-scene-card.on {
     border-color: #34d399;
-    box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.32);
+    box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.34);
   }
   .lofi-fx-row {
     display: flex;
@@ -615,16 +725,67 @@ const LOFI_CSS = `
   .lofi-ai-input:focus {
     border-color: #38bdf8;
   }
+  .lofi-station-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .lofi-station-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: #f8fafc;
+    text-align: left;
+    cursor: pointer;
+    transition: background 140ms ease, border-color 140ms ease;
+  }
+  .lofi-station-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+  }
+  .lofi-station-btn.on {
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(14, 165, 233, 0.20));
+    border-color: #6ee7b7;
+  }
+  .lofi-station-main {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .lofi-station-main strong {
+    display: block;
+    font-size: 12.5px;
+    color: #f8fafc;
+  }
+  .lofi-station-main small {
+    display: block;
+    font-size: 11px;
+    color: #94a3b8;
+  }
+  .lofi-eq-badge {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.25);
+    color: #6ee7b7;
+    white-space: nowrap;
+  }
   .lofi-snd-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: 7px;
   }
   .lofi-snd-card {
     display: flex;
     align-items: center;
-    gap: 9px;
-    padding: 10px 11px;
+    gap: 8px;
+    padding: 8px 10px;
     border-radius: 12px;
     border: 1px solid rgba(255, 255, 255, 0.14);
     background: rgba(255, 255, 255, 0.06);
@@ -642,18 +803,19 @@ const LOFI_CSS = `
   }
   .lofi-snd-card strong {
     display: block;
-    font-size: 12.5px;
+    font-size: 12px;
+    line-height: 1.25;
   }
   .lofi-snd-card small {
     display: block;
-    font-size: 10.5px;
+    font-size: 10px;
     color: #94a3b8;
   }
   .lofi-vol-row {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 8px 10px;
+    padding: 7px 10px;
     border-radius: 12px;
     background: rgba(255, 255, 255, 0.06);
   }
@@ -759,118 +921,19 @@ const LOFI_CSS = `
   }
 `;
 
-function createAmbientSoundMixer() {
-  let ctx = null;
-  let master = null;
-  let volume = 0.4;
-  const state = { guqin: false, rain: false, fire: false, wind: false };
-  const nodes = { rain: null, fire: null, wind: null };
-  let guqinTimer = null;
-
-  function ensureCtx() {
-    if (!ctx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return false;
-      ctx = new AC();
-      master = ctx.createGain();
-      master.gain.value = volume;
-      master.connect(ctx.destination);
-    }
-    if (ctx.state === 'suspended') ctx.resume();
-    return true;
+function loadSavedPrefs() {
+  try {
+    return JSON.parse(localStorage.getItem(PREF_KEY) || '{}') || {};
+  } catch {
+    return {};
   }
+}
 
-  function makeNoiseLoop(type, freq, gainVal) {
-    if (!ensureCtx()) return null;
-    const len = ctx.sampleRate * 2;
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const ch = buf.getChannelData(0);
-    let last = 0;
-    for (let i = 0; i < len; i++) {
-      const w = Math.random() * 2 - 1;
-      if (type === 'fire') {
-        ch[i] = Math.random() < 0.0025 ? (Math.random() * 2 - 1) * 1.4 : (last + 0.05 * w) / 1.05;
-      } else {
-        ch[i] = (last + 0.025 * w) / 1.025;
-      }
-      last = ch[i];
-    }
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    src.loop = true;
-    const filter = ctx.createBiquadFilter();
-    filter.type = type === 'wind' ? 'bandpass' : 'lowpass';
-    filter.frequency.value = freq;
-    const g = ctx.createGain();
-    g.gain.value = gainVal;
-    src.connect(filter);
-    filter.connect(g);
-    g.connect(master);
-    src.start();
-    return src;
-  }
-
-  function pluckGuqin() {
-    if (!state.guqin || !ctx) return;
-    const now = ctx.currentTime;
-    const freq = PENTATONIC[Math.floor(Math.random() * PENTATONIC.length)];
-    const osc = ctx.createOscillator();
-    const lp = ctx.createBiquadFilter();
-    const env = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq, now);
-    lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(1600, now);
-    lp.frequency.exponentialRampToValueAtTime(380, now + 2.6);
-    env.gain.setValueAtTime(0.001, now);
-    env.gain.linearRampToValueAtTime(0.22, now + 0.03);
-    env.gain.exponentialRampToValueAtTime(0.001, now + 2.8);
-    osc.connect(lp);
-    lp.connect(env);
-    env.connect(master);
-    osc.start(now);
-    osc.stop(now + 2.9);
-    guqinTimer = setTimeout(pluckGuqin, 950 + Math.random() * 1400);
-  }
-
-  return {
-    state,
-    getVolume: () => volume,
-    setVolume(v) {
-      volume = Math.max(0, Math.min(1, Number(v)));
-      if (master) master.gain.value = volume;
-    },
-    activeCount() {
-      return Object.values(state).filter(Boolean).length;
-    },
-    toggle(key) {
-      state[key] = !state[key];
-      if (key === 'guqin') {
-        if (state.guqin) {
-          if (ensureCtx()) pluckGuqin();
-        } else if (guqinTimer) {
-          clearTimeout(guqinTimer);
-          guqinTimer = null;
-        }
-      } else {
-        if (nodes[key]) {
-          try { nodes[key].stop(); } catch {}
-          nodes[key] = null;
-        }
-        if (state[key]) {
-          if (key === 'rain') nodes.rain = makeNoiseLoop('rain', 1000, 0.35);
-          if (key === 'fire') nodes.fire = makeNoiseLoop('fire', 700, 0.45);
-          if (key === 'wind') nodes.wind = makeNoiseLoop('wind', 420, 0.35);
-        }
-      }
-      return state[key];
-    },
-    stopAll() {
-      for (const k of Object.keys(state)) {
-        if (state[k]) this.toggle(k);
-      }
-    }
-  };
+function savePrefs(patch) {
+  try {
+    const cur = loadSavedPrefs();
+    localStorage.setItem(PREF_KEY, JSON.stringify({ ...cur, ...patch }));
+  } catch {}
 }
 
 export function initZenLofiFocusMode(coreArg) {
@@ -911,16 +974,26 @@ export function initZenLofiFocusMode(coreArg) {
   dock.setAttribute('aria-label', 'แผงควบคุมโหมด Lofi');
   document.body.appendChild(dock);
 
-  const mixer = createAmbientSoundMixer();
+  const studio = createChineseLofiStudio();
+  const saved = loadSavedPrefs();
+
   let active = false;
   let wasLightBeforeLofi = false;
   let scenicBreak = false;
   let dockMinimized = false;
   let openPop = null; // 'scene' | 'sound' | 'pomo' | null
   let navOpen = false;
-  let sceneIdx = 0;
+  let sceneFilter = 'all'; // 'all' | 'classic' | 'modern'
+  let autoMatchMusic = saved.autoMatchMusic !== false;
+
+  const initSceneIndex = Math.max(0, LOFI_SCENES.findIndex((s) => s.id === saved.sceneId));
+  let sceneIdx = initSceneIndex >= 0 ? initSceneIndex : 0;
+  if (saved.stationId && LOFI_STATIONS.some((s) => s.id === saved.stationId)) {
+    studio.setStation(saved.stationId);
+    studio.stopStation(); // keep idle until user enters Lofi Mode
+  }
   let customSceneLabel = '';
-  let fxMode = SCENES[0].defaultFx;
+  let fxMode = saved.fxMode || LOFI_SCENES[sceneIdx].defaultFx;
   let rafId = null;
   let particles = [];
   let pomoPresetMin = 25;
@@ -928,7 +1001,7 @@ export function initZenLofiFocusMode(coreArg) {
   let pomoRunning = false;
   let pomoTimer = null;
   let genBusy = false;
-  let genPromptText = 'Cozy rainy cafe in Shanghai at night, warm lantern light';
+  let genPromptText = AI_PHOTO_PRESETS[0].prompt;
   let genStatusMsg = '';
 
   function syncCanvasSize() {
@@ -944,13 +1017,19 @@ export function initZenLofiFocusMode(coreArg) {
       ctx2d?.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
       return;
     }
-    const count = fxMode === 'rain' ? 95 : 36;
+    const count = fxMode === 'rain' ? 95 : fxMode === 'snow' ? 68 : 34;
     particles = Array.from({ length: count }, () => ({
       x: Math.random() * fxCanvas.width,
       y: Math.random() * fxCanvas.height,
-      vx: fxMode === 'rain' ? -1.2 : (Math.random() - 0.5) * 0.8,
-      vy: fxMode === 'rain' ? 11 + Math.random() * 6 : (fxMode === 'lanterns' ? -0.6 - Math.random() * 0.7 : 0.5 + Math.random() * 0.9),
-      r: fxMode === 'lanterns' ? 6 + Math.random() * 5 : 2.5 + Math.random() * 3,
+      vx: fxMode === 'rain' ? -1.3 : fxMode === 'bamboo' ? 0.55 + Math.random() * 0.65 : (Math.random() - 0.5) * 0.7,
+      vy: fxMode === 'rain' ? 11 + Math.random() * 6
+        : fxMode === 'lanterns' ? -0.55 - Math.random() * 0.65
+          : fxMode === 'snow' ? 0.8 + Math.random() * 1.4
+            : 0.55 + Math.random() * 0.85,
+      r: fxMode === 'lanterns' ? 6 + Math.random() * 5
+        : fxMode === 'bamboo' ? 5 + Math.random() * 4
+          : fxMode === 'snow' ? 1.8 + Math.random() * 2.8
+            : 2.5 + Math.random() * 3,
       phase: Math.random() * Math.PI * 2
     }));
   }
@@ -963,34 +1042,53 @@ export function initZenLofiFocusMode(coreArg) {
       for (const p of particles) {
         p.x += p.vx;
         p.y += p.vy;
-        p.phase += 0.04;
-        if (p.y > fxCanvas.height + 15) { p.y = -10; p.x = Math.random() * fxCanvas.width; }
-        if (p.y < -15) { p.y = fxCanvas.height + 10; p.x = Math.random() * fxCanvas.width; }
-        if (p.x < -15) p.x = fxCanvas.width + 10;
-        if (p.x > fxCanvas.width + 15) p.x = -10;
+        p.phase += 0.032;
+        if (p.y > fxCanvas.height + 18) { p.y = -12; p.x = Math.random() * fxCanvas.width; }
+        if (p.y < -18) { p.y = fxCanvas.height + 12; p.x = Math.random() * fxCanvas.width; }
+        if (p.x < -18) p.x = fxCanvas.width + 12;
+        if (p.x > fxCanvas.width + 18) p.x = -12;
 
         if (fxMode === 'rain') {
-          ctx2d.strokeStyle = 'rgba(186, 230, 253, 0.45)';
-          ctx2d.lineWidth = 1.4;
+          ctx2d.strokeStyle = 'rgba(186, 230, 253, 0.42)';
+          ctx2d.lineWidth = 1.3;
           ctx2d.beginPath();
           ctx2d.moveTo(p.x, p.y);
-          ctx2d.lineTo(p.x - 3, p.y + 14);
+          ctx2d.lineTo(p.x - 3, p.y + 15);
           ctx2d.stroke();
+        } else if (fxMode === 'snow') {
+          const alpha = 0.45 + 0.35 * Math.sin(p.phase);
+          ctx2d.fillStyle = `rgba(248, 250, 252, ${alpha})`;
+          ctx2d.shadowColor = '#e2e8f0';
+          ctx2d.shadowBlur = 6;
+          ctx2d.beginPath();
+          ctx2d.arc(p.x + Math.sin(p.phase) * 7, p.y, p.r, 0, Math.PI * 2);
+          ctx2d.fill();
+          ctx2d.shadowBlur = 0;
+        } else if (fxMode === 'bamboo') {
+          // Slender swaying emerald bamboo leaf
+          ctx2d.save();
+          ctx2d.translate(p.x + Math.sin(p.phase) * 9, p.y);
+          ctx2d.rotate(Math.sin(p.phase * 0.8) * 0.65 + 0.4);
+          ctx2d.fillStyle = 'rgba(110, 231, 183, 0.68)';
+          ctx2d.beginPath();
+          ctx2d.ellipse(0, 0, p.r * 1.9, p.r * 0.42, 0, 0, Math.PI * 2);
+          ctx2d.fill();
+          ctx2d.restore();
         } else if (fxMode === 'petals') {
-          ctx2d.fillStyle = 'rgba(251, 182, 206, 0.75)';
+          ctx2d.fillStyle = 'rgba(251, 182, 206, 0.72)';
           ctx2d.beginPath();
           ctx2d.ellipse(p.x + Math.sin(p.phase) * 8, p.y, p.r + 2, p.r * 0.6, p.phase, 0, Math.PI * 2);
           ctx2d.fill();
         } else if (fxMode === 'lanterns') {
-          ctx2d.fillStyle = 'rgba(251, 146, 60, 0.85)';
+          ctx2d.fillStyle = 'rgba(251, 146, 60, 0.84)';
           ctx2d.shadowColor = '#f59e0b';
           ctx2d.shadowBlur = 14;
           ctx2d.beginPath();
-          ctx2d.roundRect(p.x, p.y, p.r * 1.4, p.r * 1.9, 4);
+          ctx2d.roundRect(p.x, p.y, p.r * 1.35, p.r * 1.85, 4);
           ctx2d.fill();
           ctx2d.shadowBlur = 0;
         } else {
-          const glow = 0.4 + 0.55 * Math.sin(p.phase);
+          const glow = 0.38 + 0.55 * Math.sin(p.phase);
           ctx2d.fillStyle = `rgba(253, 224, 71, ${glow})`;
           ctx2d.shadowColor = '#fde047';
           ctx2d.shadowBlur = 12;
@@ -1106,7 +1204,6 @@ export function initZenLofiFocusMode(coreArg) {
       listHtml = '<div style="padding:12px;text-align:center;color:#94a3b8;font-size:12.5px">ไม่พบบทเรียนที่ค้นหา</div>';
     }
 
-    // Preserve search input focus if already mounted
     const existingInput = navMenu.querySelector('.lofi-nav-search');
     if (!existingInput) {
       navMenu.innerHTML = `
@@ -1136,12 +1233,19 @@ export function initZenLofiFocusMode(coreArg) {
     });
   }
 
-  function applyScene(idx) {
-    sceneIdx = ((idx % SCENES.length) + SCENES.length) % SCENES.length;
+  function applyScene(idx, { userInitiated = false } = {}) {
+    sceneIdx = ((idx % LOFI_SCENES.length) + LOFI_SCENES.length) % LOFI_SCENES.length;
     customSceneLabel = '';
-    const sc = SCENES[sceneIdx];
+    const sc = LOFI_SCENES[sceneIdx];
     bg.style.backgroundImage = `url('${sc.img}')`;
-    fxMode = sc.defaultFx;
+    if (userInitiated || !saved.fxMode) {
+      fxMode = sc.defaultFx;
+    }
+    if (userInitiated && autoMatchMusic && sc.recStation) {
+      studio.setStation(sc.recStation);
+      savePrefs({ stationId: sc.recStation });
+    }
+    savePrefs({ sceneId: sc.id, fxMode });
     initParticles();
     renderDock();
     if (openPop === 'scene') renderPopover();
@@ -1185,23 +1289,37 @@ export function initZenLofiFocusMode(coreArg) {
     }
 
     if (openPop === 'scene') {
+      const visibleScenes = LOFI_SCENES
+        .map((s, idx) => ({ ...s, idx }))
+        .filter((s) => sceneFilter === 'all' || s.cat === sceneFilter);
+
       popover.innerHTML = `
         <div class="lofi-pop-head">
-          <span class="lofi-pop-title">🖼️ เลือกฉากอนิเมะ & เอฟเฟกต์ลอยตัว</span>
+          <span class="lofi-pop-title">🖼️ ภาพถ่ายบรรยากาศจีน (Cinematic Real Photo)</span>
           <button type="button" class="lofi-pop-close" id="lofi-pop-x" aria-label="ปิด">✕</button>
         </div>
         <div>
-          <div class="lofi-pop-label">ฉากหลังเต็มจอ (4 บรรยากาศ)</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+            <div class="lofi-cat-tabs" style="margin:0">
+              <button type="button" class="lofi-cat-btn ${sceneFilter === 'all' ? 'on' : ''}" data-lcat="all">ทั้งหมด (8)</button>
+              <button type="button" class="lofi-cat-btn ${sceneFilter === 'classic' ? 'on' : ''}" data-lcat="classic">🏯 จีนคลาสสิก (4)</button>
+              <button type="button" class="lofi-cat-btn ${sceneFilter === 'modern' ? 'on' : ''}" data-lcat="modern">🌃 จีนร่วมสมัย (4)</button>
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:#cbd5e1;cursor:pointer">
+              <input type="checkbox" id="lofi-auto-music" ${autoMatchMusic ? 'checked' : ''} style="accent-color:#10b981" />
+              <span>เปลี่ยนเพลงตามฉาก</span>
+            </label>
+          </div>
           <div class="lofi-scene-grid">
-            ${SCENES.map((s, i) => `
-              <button type="button" class="lofi-scene-card ${!customSceneLabel && i === sceneIdx ? 'on' : ''}" data-lsc="${i}" style="background-image:url('${s.img}')">
-                <span>${esc(s.label)}</span>
+            ${visibleScenes.map((s) => `
+              <button type="button" class="lofi-scene-card ${!customSceneLabel && s.idx === sceneIdx ? 'on' : ''}" data-lsc="${s.idx}" style="background-image:url('${s.img}')">
+                <span>${esc(s.icon)} ${esc(s.label)}</span>
               </button>
             `).join('')}
           </div>
         </div>
         <div>
-          <div class="lofi-pop-label">เอฟเฟกต์เคลื่อนไหว (60fps Canvas)</div>
+          <div class="lofi-pop-label">เอฟเฟกต์บรรยากาศเคลื่อนไหว (60fps)</div>
           <div class="lofi-fx-row">
             ${FX_MODES.map((f) => `
               <button type="button" class="lofi-pill ${f.id === fxMode ? 'on' : ''}" data-lfx="${f.id}">${esc(f.label)}</button>
@@ -1209,29 +1327,40 @@ export function initZenLofiFocusMode(coreArg) {
           </div>
         </div>
         <div class="lofi-ai-box">
-          <div class="lofi-pop-label" style="margin:0">🎨 วาดฉาก Lofi เฉพาะตัวด้วย Imagen 3</div>
+          <div class="lofi-pop-label" style="margin:0">📷 สร้างภาพถ่ายจีนเฉพาะตัวด้วย AI (Imagen 3 Real Photo)</div>
           <div class="lofi-fx-row">
-            ${AI_SCENE_PRESETS.map((p, idx) => `
+            ${AI_PHOTO_PRESETS.map((p, idx) => `
               <button type="button" class="lofi-pill" style="padding:4px 9px;font-size:11px" data-lpreset="${idx}">${esc(p.label)}</button>
             `).join('')}
           </div>
           <form class="lofi-ai-row" id="lofi-ai-form">
-            <input type="text" class="lofi-ai-input" id="lofi-ai-in" value="${esc(genPromptText)}" placeholder="บรรยายฉาก Lofi ที่ต้องการ..." ${genBusy ? 'disabled' : ''} />
-            <button type="submit" class="lofi-pill on" ${genBusy ? 'disabled' : ''}>${genBusy ? '⏳ กำลังวาด...' : '🎨 วาดฉาก'}</button>
+            <input type="text" class="lofi-ai-input" id="lofi-ai-in" value="${esc(genPromptText)}" placeholder="บรรยายสถานที่ในจีนที่อยากเห็นแบบภาพถ่ายจริง..." ${genBusy ? 'disabled' : ''} />
+            <button type="submit" class="lofi-pill on" ${genBusy ? 'disabled' : ''}>${genBusy ? '⏳ กำลังถ่าย...' : '📷 สร้างภาพ'}</button>
           </form>
           ${genStatusMsg ? `<div style="font-size:11.5px;color:#93c5fd">${esc(genStatusMsg)}</div>` : ''}
         </div>
       `;
 
+      popover.querySelectorAll('[data-lcat]').forEach((b) => {
+        b.addEventListener('click', () => {
+          sceneFilter = b.dataset.lcat;
+          renderPopover();
+        });
+      });
+      popover.querySelector('#lofi-auto-music')?.addEventListener('change', (e) => {
+        autoMatchMusic = Boolean(e.target.checked);
+        savePrefs({ autoMatchMusic });
+      });
       popover.querySelectorAll('[data-lsc]').forEach((b) => {
         b.addEventListener('click', () => {
           genStatusMsg = '';
-          applyScene(Number(b.dataset.lsc));
+          applyScene(Number(b.dataset.lsc), { userInitiated: true });
         });
       });
       popover.querySelectorAll('[data-lfx]').forEach((b) => {
         b.addEventListener('click', () => {
           fxMode = b.dataset.lfx;
+          savePrefs({ fxMode });
           initParticles();
           renderPopover();
           renderDock();
@@ -1239,7 +1368,7 @@ export function initZenLofiFocusMode(coreArg) {
       });
       popover.querySelectorAll('[data-lpreset]').forEach((b) => {
         b.addEventListener('click', () => {
-          const preset = AI_SCENE_PRESETS[Number(b.dataset.lpreset)];
+          const preset = AI_PHOTO_PRESETS[Number(b.dataset.lpreset)];
           if (!preset) return;
           genPromptText = preset.prompt;
           const inp = popover.querySelector('#lofi-ai-in');
@@ -1253,7 +1382,7 @@ export function initZenLofiFocusMode(coreArg) {
         if (!prompt || genBusy) return;
         genPromptText = prompt;
         genBusy = true;
-        genStatusMsg = 'กำลังให้ Vertex AI Imagen 3 วาดฉากใหม่...';
+        genStatusMsg = 'กำลังให้ Imagen 3 สร้างภาพถ่ายจริงระดับภาพยนตร์...';
         renderPopover();
         renderDock();
         try {
@@ -1262,67 +1391,115 @@ export function initZenLofiFocusMode(coreArg) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               prompt,
-              style: 'Makoto Shinkai ultra-detailed anime film background art, cinematic volumetric lighting, no text',
+              style: '35mm photorealistic architectural and travel photography of China, shot on Leica SL2 35mm f/1.8, natural moody lighting, shallow depth of field, realistic textures, strictly no anime, no cartoon, no illustration, no painting, no text',
               aspectRatio: '16:9'
             })
           });
           const data = await res.json().catch(() => ({}));
           if (res.ok && data.ok && data.imageUrl) {
             bg.style.backgroundImage = `url('${data.imageUrl}')`;
-            customSceneLabel = '🎨 ฉาก AI';
-            genStatusMsg = '✨ เปลี่ยนเป็นฉาก AI เรียบร้อยแล้ว!';
+            customSceneLabel = '📷 ภาพถ่าย AI';
+            genStatusMsg = '✨ เปลี่ยนเป็นภาพถ่าย AI เรียบร้อยแล้ว!';
           } else {
-            genStatusMsg = data.error || 'เซิร์ฟเวอร์นี้ยังไม่ได้เชื่อมต่อ Imagen 3 (ใช้ 4 ฉากหลักแทนได้ทันที)';
+            genStatusMsg = data.error || 'เซิร์ฟเวอร์นี้ยังไม่ได้เชื่อมต่อ Imagen 3 (เลือกจาก 8 ภาพถ่ายจริงด้านบนได้ทันที)';
           }
         } catch {
-          genStatusMsg = 'ไม่สามารถเชื่อมต่อ API วาดภาพในโหมดนี้ได้ (ใช้ 4 ฉากหลักแทนได้ทันที)';
+          genStatusMsg = 'ไม่สามารถเชื่อมต่อ API ภาพถ่ายในขณะนี้ (เลือกจาก 8 ภาพถ่ายจริงด้านบนได้ทันที)';
         }
         genBusy = false;
         renderPopover();
         renderDock();
       });
     } else if (openPop === 'sound') {
-      const volPct = Math.round(mixer.getVolume() * 100);
+      const curStation = studio.getStation();
+      const musPct = Math.round(studio.getMusicVolume() * 100);
+      const ambPct = Math.round(studio.getAmbientVolume() * 100);
+
       popover.innerHTML = `
         <div class="lofi-pop-head">
-          <span class="lofi-pop-title">🎵 มิกเซอร์เสียงบรรยากาศ (ผสมได้หลายเสียง)</span>
+          <span class="lofi-pop-title">🎶 สถานีเพลงจีน Guofeng Lofi & บรรยากาศ</span>
           <button type="button" class="lofi-pop-close" id="lofi-pop-x" aria-label="ปิด">✕</button>
         </div>
-        <div class="lofi-snd-grid">
-          ${SOUND_CHANNELS.map((ch) => `
-            <button type="button" class="lofi-snd-card ${mixer.state[ch.id] ? 'on' : ''}" data-lsnd="${ch.id}">
-              <span style="font-size:20px">${ch.icon}</span>
-              <div>
-                <strong>${esc(ch.label)}</strong>
-                <small>${mixer.state[ch.id] ? 'กำลังเล่น' : esc(ch.sub)}</small>
-              </div>
-            </button>
-          `).join('')}
+        <div>
+          <div class="lofi-pop-label">สถานีเพลงหลัก (国风 Lo-Fi · เลือกเครื่องดนตรีจีน & จังหวะ)</div>
+          <div class="lofi-station-list">
+            ${LOFI_STATIONS.map((st) => {
+              const isOn = curStation === st.id && (st.id === 'off' || studio.isStationPlaying());
+              return `
+                <button type="button" class="lofi-station-btn ${isOn ? 'on' : ''}" data-lstation="${st.id}">
+                  <div class="lofi-station-main">
+                    <span style="font-size:20px">${st.icon}</span>
+                    <div>
+                      <strong>${esc(st.label)}</strong>
+                      <small>${esc(st.sub)}</small>
+                    </div>
+                  </div>
+                  ${isOn && st.id !== 'off' ? '<span class="lofi-eq-badge">กำลังเล่น ♪</span>' : ''}
+                </button>
+              `;
+            }).join('')}
+          </div>
         </div>
-        <div class="lofi-vol-row">
-          <span style="font-size:12.5px;font-weight:600">🔊 ระดับเสียง</span>
-          <input type="range" id="lofi-vol-slider" min="0" max="1" step="0.05" value="${mixer.getVolume()}" aria-label="ระดับเสียงบรรยากาศ" />
-          <span id="lofi-vol-val" class="tabular-nums" style="font-size:12px;width:36px;text-align:right">${volPct}%</span>
+        <div>
+          <div class="lofi-pop-label">เสียงบรรยากาศจีนผสมเพิ่ม (เปิดซ้อนกันได้หลายเสียง)</div>
+          <div class="lofi-snd-grid">
+            ${AMBIENT_CHANNELS.map((ch) => `
+              <button type="button" class="lofi-snd-card ${studio.ambientState[ch.id] ? 'on' : ''}" data-lamb="${ch.id}">
+                <span style="font-size:19px">${ch.icon}</span>
+                <div>
+                  <strong>${esc(ch.label)}</strong>
+                  <small>${studio.ambientState[ch.id] ? 'เปิดอยู่' : esc(ch.sub)}</small>
+                </div>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <div class="lofi-vol-row">
+            <span style="font-size:12px;font-weight:600;min-width:96px">🎶 ความดังเพลง</span>
+            <input type="range" id="lofi-mus-vol" min="0" max="1" step="0.05" value="${studio.getMusicVolume()}" aria-label="ความดังเพลง Lofi" />
+            <span id="lofi-mus-val" class="tabular-nums" style="font-size:11.5px;width:36px;text-align:right">${musPct}%</span>
+          </div>
+          <div class="lofi-vol-row">
+            <span style="font-size:12px;font-weight:600;min-width:96px">🍵 เสียงธรรมชาติ</span>
+            <input type="range" id="lofi-amb-vol" min="0" max="1" step="0.05" value="${studio.getAmbientVolume()}" aria-label="ความดังเสียงบรรยากาศ" />
+            <span id="lofi-amb-val" class="tabular-nums" style="font-size:11.5px;width:36px;text-align:right">${ambPct}%</span>
+          </div>
         </div>
         <div style="display:flex;justify-content:flex-end">
-          <button type="button" class="lofi-pill" id="lofi-mute-all">🔇 ปิดเสียงบรรยากาศทั้งหมด</button>
+          <button type="button" class="lofi-pill" id="lofi-mute-all">🔇 ปิดเสียงทั้งหมด</button>
         </div>
       `;
 
-      popover.querySelectorAll('[data-lsnd]').forEach((b) => {
+      popover.querySelectorAll('[data-lstation]').forEach((b) => {
         b.addEventListener('click', () => {
-          mixer.toggle(b.dataset.lsnd);
+          const id = b.dataset.lstation;
+          studio.setStation(id);
+          savePrefs({ stationId: id });
           renderPopover();
           renderDock();
         });
       });
-      popover.querySelector('#lofi-vol-slider')?.addEventListener('input', (e) => {
-        mixer.setVolume(e.target.value);
-        const lbl = popover.querySelector('#lofi-vol-val');
-        if (lbl) lbl.textContent = `${Math.round(mixer.getVolume() * 100)}%`;
+      popover.querySelectorAll('[data-lamb]').forEach((b) => {
+        b.addEventListener('click', () => {
+          studio.toggleAmbient(b.dataset.lamb);
+          renderPopover();
+          renderDock();
+        });
+      });
+      popover.querySelector('#lofi-mus-vol')?.addEventListener('input', (e) => {
+        studio.setMusicVolume(e.target.value);
+        const lbl = popover.querySelector('#lofi-mus-val');
+        if (lbl) lbl.textContent = `${Math.round(studio.getMusicVolume() * 100)}%`;
+      });
+      popover.querySelector('#lofi-amb-vol')?.addEventListener('input', (e) => {
+        studio.setAmbientVolume(e.target.value);
+        const lbl = popover.querySelector('#lofi-amb-val');
+        if (lbl) lbl.textContent = `${Math.round(studio.getAmbientVolume() * 100)}%`;
       });
       popover.querySelector('#lofi-mute-all')?.addEventListener('click', () => {
-        mixer.stopAll();
+        studio.setStation('off');
+        studio.stopAll();
         renderPopover();
         renderDock();
       });
@@ -1399,20 +1576,22 @@ export function initZenLofiFocusMode(coreArg) {
       return;
     }
 
-    const curSceneObj = SCENES[sceneIdx] || SCENES[0];
-    const curSceneIcon = customSceneLabel ? '🎨' : curSceneObj.short.split(' ')[0];
-    const curSceneText = customSceneLabel ? 'ฉาก AI' : curSceneObj.short.slice(curSceneIcon.length).trim();
-    const sndCount = mixer.activeCount();
+    const curSceneObj = LOFI_SCENES[sceneIdx] || LOFI_SCENES[0];
+    const curSceneIcon = customSceneLabel ? '📷' : curSceneObj.icon;
+    const curSceneText = customSceneLabel ? 'ภาพถ่าย AI' : curSceneObj.short.replace(curSceneObj.icon, '').trim();
+
+    const curStationMeta = LOFI_STATIONS.find((s) => s.id === studio.getStation()) || LOFI_STATIONS[0];
+    const sndCount = studio.activeSoundCount();
 
     dock.innerHTML = `
-      <button type="button" class="lofi-pill ${openPop === 'scene' ? 'is-open' : ''}" data-lpop="scene" title="เลือกฉากอนิเมะ เอฟเฟกต์ และวาดฉาก AI">
+      <button type="button" class="lofi-pill ${openPop === 'scene' ? 'is-open' : ''}" data-lpop="scene" title="เลือกภาพถ่ายบรรยากาศจีน 8 ฉาก & เอฟเฟกต์">
         <span>${esc(curSceneIcon)}</span>
         <span class="lofi-lbl-hide-sm">${esc(curSceneText)}</span>
         <span style="opacity:0.7;font-size:10.5px">▾</span>
       </button>
-      <button type="button" class="lofi-pill ${openPop === 'sound' ? 'is-open' : (sndCount > 0 ? 'on' : '')}" data-lpop="sound" title="ปรับเสียงกู่เจิง ฝน เตาผิง ลม และความดัง">
-        <span>🎵</span>
-        <span class="lofi-lbl-hide-sm">เสียง</span>
+      <button type="button" class="lofi-pill ${openPop === 'sound' ? 'is-open' : (sndCount > 0 ? 'on' : '')}" data-lpop="sound" title="เลือกสถานีเพลงจีน Guofeng Lofi 5 สไตล์ & เสียงบรรยากาศจีน 6 ชนิด">
+        <span>🎶</span>
+        <span class="lofi-lbl-hide-sm">${esc(curStationMeta.short)}</span>
         ${sndCount > 0 ? `<span class="lofi-count-dot">${sndCount}</span>` : ''}
         <span style="opacity:0.7;font-size:10.5px">▾</span>
       </button>
@@ -1420,7 +1599,7 @@ export function initZenLofiFocusMode(coreArg) {
         <button type="button" id="lofi-pomo" class="tabular-nums" title="คลิกเพื่อเริ่ม/พักเวลา Pomodoro">${pomoRunning ? '⏸️' : '⏱️'} ${fmtPomo(pomoSec)}</button>
         <button type="button" data-lpop="pomo" aria-label="ตั้งค่าเวลา Pomodoro" title="เลือกเวลา 15 / 25 / 45 นาที">▾</button>
       </div>
-      <button type="button" class="lofi-pill ${scenicBreak ? 'on' : ''}" id="lofi-scenic" title="ซ่อนหน้าเรียนชั่วคราวเพื่อพักสายตาชมฉากอนิเมะ">
+      <button type="button" class="lofi-pill ${scenicBreak ? 'on' : ''}" id="lofi-scenic" title="ซ่อนหน้าเรียนชั่วคราวเพื่อพักสายตาชมภาพถ่ายบรรยากาศจีน">
         <span>${scenicBreak ? '📖' : '👁️'}</span>
         <span class="lofi-lbl-hide-sm">${scenicBreak ? 'กลับไปเรียน' : 'พักสายตา'}</span>
       </button>
@@ -1479,7 +1658,6 @@ export function initZenLofiFocusMode(coreArg) {
       shell?.classList.add('theme-light');
       wasLightBeforeLofi = false;
     }
-    // Refresh HanziWriter stroke color if writing tab is open
     if (core?.state?.activeTab === 'writing') {
       document.querySelector('#wr-char-grid .char-pick-btn.active')?.click();
     }
@@ -1498,8 +1676,12 @@ export function initZenLofiFocusMode(coreArg) {
       openPop = null;
       navOpen = false;
       document.body.classList.remove('nihao-lofi-scenic');
-      applyScene(sceneIdx);
-      if (!mixer.state.guqin) mixer.toggle('guqin');
+      applyScene(sceneIdx, { userInitiated: false });
+      if (studio.getStation() === 'off') {
+        studio.setStation(LOFI_SCENES[sceneIdx]?.recStation || 'jiangnan-guzheng');
+      } else {
+        studio.startStation();
+      }
       renderTopbar();
       renderDock();
       renderPopover();
@@ -1516,27 +1698,25 @@ export function initZenLofiFocusMode(coreArg) {
       popover.innerHTML = '';
       if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
       if (pomoTimer) { clearInterval(pomoTimer); pomoTimer = null; pomoRunning = false; }
-      mixer.stopAll();
+      studio.stopAll();
     }
   }
 
-  // Keep canvas crisp on viewport resize / orientation change
   window.addEventListener('resize', () => {
     if (!active) return;
     initParticles();
   });
 
-  // Close popovers when clicking outside, and support Escape key
   document.addEventListener('click', (e) => {
     if (!active) return;
-    const t = e.target;
-    if (!(t instanceof Element)) return;
-    if (openPop && !popover.contains(t) && !dock.contains(t)) {
+    const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+    const inEl = (el) => path.includes(el) || (e.target instanceof Element && el.contains(e.target));
+    if (openPop && !inEl(popover) && !inEl(dock)) {
       openPop = null;
       renderPopover();
       renderDock();
     }
-    if (navOpen && !navMenu.contains(t) && !topbar.contains(t)) {
+    if (navOpen && !inEl(navMenu) && !inEl(topbar)) {
       navOpen = false;
       renderNavMenu();
       renderTopbar();
@@ -1568,7 +1748,6 @@ export function initZenLofiFocusMode(coreArg) {
     }
   });
 
-  // React to core tab/display/progress changes while inside Lofi Mode
   core?.on?.('tab', () => { if (active) renderTopbar(); });
   core?.on?.('platform:display', () => { if (active) renderTopbar(); });
   core?.on?.('progress', () => { if (active) renderTopbar(); });
@@ -1588,7 +1767,7 @@ export function initZenLofiFocusMode(coreArg) {
     hBtn.type = 'button';
     hBtn.className = 'header-lofi-btn';
     hBtn.innerHTML = '<span>🎧</span><span>Lofi</span>';
-    hBtn.title = 'เข้าโหมด Lofi โฟกัสเต็มจอ (ฉากอนิเมะ + เพลงกู่เจิง/เสียงฝน)';
+    hBtn.title = 'เข้าโหมด Guofeng Lofi เต็มจอ (8 ภาพถ่ายเมืองจีน + 5 สถานีเพลงจีน Lofi)';
     hBtn.addEventListener('click', () => setLofiActive(true));
     const themeBtn = document.getElementById('theme-toggle');
     if (themeBtn) headerActions.insertBefore(hBtn, themeBtn);
@@ -1599,8 +1778,8 @@ export function initZenLofiFocusMode(coreArg) {
   fab.id = 'nihao-fab-lofi';
   fab.type = 'button';
   fab.className = 'nihao-fab-lofi';
-  fab.innerHTML = '<span>🎧</span><span>Lofi Mode</span>';
-  fab.title = 'เข้าโหมด Lofi เต็มจอ (ซ่อนเมนูรบกวน + ฉากอนิเมะ + เสียงฝน/เตาผิง/กู่เจิง)';
+  fab.innerHTML = '<span>🍵</span><span>จีน Lofi</span>';
+  fab.title = 'เข้าโหมด Guofeng Lofi เต็มจอ (8 ภาพถ่ายจีนสมจริง + 5 สถานีเพลงจีน Lofi + 6 เสียงบรรยากาศ)';
   fab.addEventListener('click', () => setLofiActive(true));
   document.body.appendChild(fab);
 }
