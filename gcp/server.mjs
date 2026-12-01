@@ -1146,6 +1146,16 @@ async function handleApi(req, res, urlObj) {
       }
 
       const historyStr = history.map((h) => `${h.speaker}: ${h.text}`).join('\n');
+      const weakWords = Array.isArray(body.weakWords)
+        ? body.weakWords.slice(0, 5).map((w) => ({
+            hz: String(w?.hz || '').slice(0, 32),
+            py: String(w?.py || '').slice(0, 64),
+            th: String(w?.th || '').slice(0, 80)
+          })).filter((w) => w.hz)
+        : [];
+      const weakWordsPrompt = weakWords.length
+        ? `Learner's Closed-Loop Memory (words/phrases they struggled with recently: ${weakWords.map((w) => `${w.hz}${w.py ? ` (${w.py})` : ''}`).join(', ')}). Naturally weave ONE of these into the conversation or hints when contextually appropriate so they get organic review, and praise them warmly in coachTip if they say one!\n`
+        : '';
       const parts = [];
       if (audioData && audioData.length >= 32) {
         parts.push({ inlineData: { mimeType, data: audioData } });
@@ -1154,6 +1164,7 @@ async function handleApi(req, res, urlObj) {
         text:
           `Roleplay persona: ${roleTitle}\n` +
           `Persona instructions: ${roleSystem}\n` +
+          weakWordsPrompt +
           (noThaiMode
             ? `STRICT IMMERSION: Reply 100% in natural HSK 1-3 Mandarin Chinese in replyHz (keep replyTh in ${uiLang} only for optional subtitle).\n`
             : `If the learner asks a question in ${uiLang} or struggles, answer warmly in simple Mandarin in replyHz and explain helpfully in coachTip (${uiLang}).\n`) +

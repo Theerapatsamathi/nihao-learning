@@ -1,5 +1,7 @@
 // UX/UI Enhancements: Tone-Colored Pinyin, Reading Comfort, Mobile Bottom Nav, Mic Wave & Live 95% HUD
 
+import { getActiveWeakMemory } from '../../modules/ai-memory.js';
+
 const TONE_1_RE = /[āēīōūǖĀĒĪŌŪǕ]/;
 const TONE_2_RE = /[áéíóúǘÁÉÍÓÚǗ]/;
 const TONE_3_RE = /[ǎěǐǒǔǚǍĚǏǑǓǙ]/;
@@ -137,7 +139,7 @@ export function initUxEnhancements(core) {
     }
   }
 
-  // 2. Mount Mobile Bottom Navigation Bar (Thumb-Zone)
+  // 2. Mount Mobile Bottom Navigation Bar (5 Native Thumb-Zone Tabs + Live Badges)
   if (!document.getElementById('ux-bottom-nav')) {
     const nav = document.createElement('nav');
     nav.id = 'ux-bottom-nav';
@@ -145,22 +147,39 @@ export function initUxEnhancements(core) {
     nav.setAttribute('aria-label', 'เมนูหลักมือถือ');
     const items = [
       { tab: 'today', icon: '🏠', label: 'วันนี้' },
-      { tab: 'month1', icon: '🗺️', label: '90 วัน' },
-      { tab: 'speak-studio', icon: '🎙️', label: 'ฝึกพูด' },
-      { tab: 'vocab', icon: '📚', label: 'คลังศัพท์' },
-      { tab: 'analytics', icon: '📊', label: 'สถิติ' }
+      { tab: 'month1', icon: '🗺️', label: 'บทเรียน' },
+      { tab: 'speak-studio', icon: '🎙️', label: 'พูด AI' },
+      { tab: 'china-superapp', icon: '📱', label: 'แอปจีน' },
+      { tab: 'vocab', icon: '📚', label: 'คลังศัพท์' }
     ];
     nav.innerHTML = items.map(it => `
       <button type="button" class="ux-bnav-btn" data-bnav-tab="${it.tab}">
         <span class="ux-bnav-ico">${it.icon}</span>
         <span class="ux-bnav-lbl">${it.label}</span>
+        <span class="ux-bnav-badge" data-bnav-badge="${it.tab}" hidden>0</span>
       </button>
     `).join('');
+
+    const refreshNavBadges = () => {
+      const weakLen = getActiveWeakMemory(core, 9).length;
+      const dueSrs = typeof core?.getDueVocabSrsCount === 'function' ? Number(core.getDueVocabSrsCount()) || 0 : 0;
+      const spkBadge = nav.querySelector('[data-bnav-badge="speak-studio"]');
+      if (spkBadge) {
+        spkBadge.hidden = weakLen <= 0;
+        spkBadge.textContent = String(weakLen);
+      }
+      const vocBadge = nav.querySelector('[data-bnav-badge="vocab"]');
+      if (vocBadge) {
+        vocBadge.hidden = dueSrs <= 0;
+        vocBadge.textContent = dueSrs > 99 ? '99+' : String(dueSrs);
+      }
+    };
 
     const syncActive = (activeTab) => {
       nav.querySelectorAll('.ux-bnav-btn').forEach(b => {
         b.classList.toggle('active', b.dataset.bnavTab === activeTab);
       });
+      refreshNavBadges();
     };
 
     nav.querySelectorAll('.ux-bnav-btn').forEach(b => {
@@ -182,9 +201,71 @@ export function initUxEnhancements(core) {
       if (link?.dataset?.tab) syncActive(link.dataset.tab);
     });
     if (core && typeof core.on === 'function') {
+      core.on('tab', (ev) => syncActive(ev?.tabId));
       core.on('tab-changed', (tabId) => syncActive(tabId));
     }
     syncActive('today');
+  }
+
+  // 2b. Global Touch/Pointer Swipe Gestures for Flashcards (#vsrs-flashcard & #srs-card)
+  if (!window.__nihaoSwipeCardsBound) {
+    window.__nihaoSwipeCardsBound = true;
+    let activeCard = null;
+    let startX = 0;
+    let startY = 0;
+    let dx = 0;
+
+    document.addEventListener('pointerdown', (e) => {
+      const card = e.target?.closest?.('#vsrs-flashcard, #srs-card');
+      if (!card || e.target?.closest?.('button')) return;
+      activeCard = card;
+      startX = e.clientX;
+      startY = e.clientY;
+      dx = 0;
+    }, { passive: true });
+
+    document.addEventListener('pointermove', (e) => {
+      if (!activeCard) return;
+      const curDx = e.clientX - startX;
+      const curDy = e.clientY - startY;
+      if (Math.abs(curDy) > Math.abs(curDx) && Math.abs(curDx) < 25) return;
+      dx = curDx;
+      if (Math.abs(dx) > 12) {
+        const rot = Math.max(-11, Math.min(11, dx * 0.05));
+        activeCard.style.transition = 'none';
+        activeCard.style.transform = `translateX(${dx}px) rotate(${rot}deg)`;
+      }
+    }, { passive: true });
+
+    const endSwipe = () => {
+      if (!activeCard) return;
+      const card = activeCard;
+      activeCard = null;
+      card.style.transition = 'transform 0.2s ease';
+      if (dx > 75) {
+        card.style.transform = 'translateX(220px) rotate(12deg)';
+        setTimeout(() => {
+          card.style.transform = '';
+          const goodBtn = document.querySelector('#vocab-srs-view [data-rate="good"]') || document.querySelector('#srs-content [data-srs-rate="3"]');
+          if (goodBtn) goodBtn.click();
+          else card.click();
+        }, 140);
+      } else if (dx < -75) {
+        card.style.transform = 'translateX(-220px) rotate(-12deg)';
+        setTimeout(() => {
+          card.style.transform = '';
+          const againBtn = document.querySelector('#vocab-srs-view [data-rate="again"]') || document.querySelector('#srs-content [data-srs-rate="0"]');
+          if (againBtn) againBtn.click();
+          else card.click();
+        }, 140);
+      } else {
+        card.style.transform = '';
+      }
+      dx = 0;
+    };
+
+    document.addEventListener('pointerup', endSwipe, { passive: true });
+    document.addEventListener('pointercancel', endSwipe, { passive: true });
   }
 
   // 3. Global Auto Tone-Coloring for Pinyin elements across all tabs

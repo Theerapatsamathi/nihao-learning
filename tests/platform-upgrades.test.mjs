@@ -1,0 +1,112 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  getAiMemoryStats,
+  getActiveWeakMemory,
+  recordAiWeakItem,
+  recordAiMasteredUtterance,
+  dismissAiWeakItem,
+  buildWeakWordsPayload
+} from '../src/modules/ai-memory.js';
+
+import {
+  CHINA_SUPERAPP_MODES,
+  MILKTEA_MISSIONS,
+  DIDI_MISSIONS,
+  METRO_MISSIONS,
+  PAY_MISSIONS
+} from '../src/features/platform/china-apps-sim.js';
+
+import { CDRAMA_SCENES } from '../src/features/speak-studio/cdrama-dubbing.js';
+import { getDailyFlowPackForToday } from '../src/features/platform/smart-daily-flow.js';
+
+function createMockCore() {
+  const extStore = {};
+  return {
+    todayKey: () => '2026-12-01',
+    getExt: (ns) => extStore[ns] || {},
+    setExt: (ns, val) => {
+      extStore[ns] = typeof val === 'function' ? val(extStore[ns] || {}) : val;
+      return extStore[ns];
+    }
+  };
+}
+
+test('Closed-Loop AI Memory records weak utterances, mirrors to reviewQueue, and graduates on high score', () => {
+  const core = createMockCore();
+  assert.equal(getActiveWeakMemory(core).length, 0);
+
+  recordAiWeakItem(core, {
+    hz: '珍珠奶茶',
+    py: 'zhēnzhū nǎichá',
+    th: 'ชานมไข่มุก',
+    score: 68,
+    source: 'โทรคุยสด · น้องเสี่ยวเหม่ย'
+  });
+
+  const active1 = getActiveWeakMemory(core);
+  assert.equal(active1.length, 1);
+  assert.equal(active1[0].hz, '珍珠奶茶');
+  assert.equal(active1[0].lastScore, 68);
+
+  // Verify Speak Studio reviewQueue also received the item automatically
+  const ssQueue = core.getExt('speak-studio').reviewQueue || [];
+  assert.equal(ssQueue.length, 1);
+  assert.equal(ssQueue[0].hz, '珍珠奶茶');
+
+  // Verify buildWeakWordsPayload produces clean payload for /api/ai/voice-call
+  const payload = buildWeakWordsPayload(core, 4);
+  assert.equal(payload.length, 1);
+  assert.equal(payload[0].hz, '珍珠奶茶');
+
+  // Pronouncing a sentence containing the weak phrase at >=94% graduates it immediately
+  const redeemed = recordAiMasteredUtterance(core, {
+    hz: '我要一杯珍珠奶茶',
+    score: 95
+  });
+  assert.equal(redeemed.length, 1);
+  assert.equal(getActiveWeakMemory(core).length, 0);
+  assert.equal(getAiMemoryStats(core).graduatedCount, 1);
+});
+
+test('Closed-Loop AI Memory dismissAiWeakItem marks item graduated cleanly', () => {
+  const core = createMockCore();
+  const item = recordAiWeakItem(core, { hz: '故宫', py: 'Gùgōng', th: 'พระราชวังต้องห้าม', score: 70 });
+  assert.equal(getActiveWeakMemory(core).length, 1);
+  dismissAiWeakItem(core, item.id);
+  assert.equal(getActiveWeakMemory(core).length, 0);
+});
+
+test('China Super-App Simulator provides 4 authentic Chinese app modes and valid missions', () => {
+  assert.equal(CHINA_SUPERAPP_MODES.length, 4);
+  assert.ok(MILKTEA_MISSIONS.length >= 3);
+  assert.ok(DIDI_MISSIONS.length >= 2);
+  assert.ok(METRO_MISSIONS.length >= 2);
+  assert.ok(PAY_MISSIONS.length >= 2);
+  for (const m of MILKTEA_MISSIONS) {
+    assert.ok(m.thGoal && m.expected.drink && m.expected.sugar && m.expected.ice);
+  }
+});
+
+test('C-Drama Dubbing & C-Pop Karaoke Studio provides curated multi-line scenes with word chips', () => {
+  assert.ok(CDRAMA_SCENES.length >= 4);
+  for (const sc of CDRAMA_SCENES) {
+    assert.ok(sc.id && sc.title && sc.lines.length >= 2);
+    for (const ln of sc.lines) {
+      assert.ok(ln.hz && ln.py && ln.th);
+      assert.ok(ln.voice === 'male' || ln.voice === 'female');
+      assert.ok(Array.isArray(ln.words) && ln.words.length >= 2);
+    }
+  }
+});
+
+test('Smart Daily Flow 15-Minute pack selector is deterministic by date and complete', () => {
+  const p1 = getDailyFlowPackForToday('2026-12-01');
+  const p2 = getDailyFlowPackForToday('2026-12-01');
+  assert.equal(p1.id, p2.id);
+  assert.ok(p1.vocab.length >= 4);
+  assert.ok(p1.sentences.length >= 3);
+  assert.ok(p1.shadowing.length >= 2);
+  assert.ok(p1.callRoleId);
+});

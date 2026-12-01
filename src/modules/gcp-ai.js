@@ -81,6 +81,7 @@ export async function sendLiveVoiceCallTurn({
   roleSystem = '',
   noThaiMode = false,
   history = [],
+  weakWords = [],
   lang = 'th'
 } = {}) {
   const audio = audioBlob ? await blobToBase64(audioBlob) : '';
@@ -95,6 +96,7 @@ export async function sendLiveVoiceCallTurn({
       roleSystem,
       noThaiMode,
       history,
+      weakWords,
       lang
     })
   });

@@ -16,6 +16,8 @@ import { renderVibeStudio, initVibeAndCommandPalette } from './vibe-studio.js';
 import { renderArcadeRpgHub } from './arcade-rpg-hub.js';
 import { initZenLofiFocusMode } from './lofi-focus-mode.js';
 import { initUxPolish } from './ux-polish.js';
+import { renderChinaSuperAppSim } from './china-apps-sim.js';
+import { initCleanSidebarOrganizer } from './sidebar-organizer.js';
 
 const core = window.NihaoCore;
 
@@ -25,6 +27,22 @@ if (core) {
   initUxPolish(core);
   initVibeAndCommandPalette(core);
   initZenLofiFocusMode(core);
+  initCleanSidebarOrganizer(core);
+
+  core.registerTab({
+    id: 'china-superapp',
+    label: '📱 จำลองแอปจีนจริง',
+    title: '📱 China Super-App Simulator (สั่งชานม · Didi · รถไฟใต้ดิน · Alipay)',
+    desc: 'ซ้อมกดหน้าจอแอปภาษาจีนล้วนเหมือนอยู่จีนจริง พร้อมภารกิจสุ่มและแว่นขยายแอบส่องคำแปลเวลาติดขัด',
+    emoji: '📱',
+    iconClass: 'icon-teal',
+    badge: 'NEW',
+    section: 'home',
+    sectionTitle: '🏠 เริ่มเรียนวันนี้',
+    render(host) {
+      renderChinaSuperAppSim(core, host);
+    }
+  });
 
   core.registerTab({
     id: 'ai-flagship-studio',

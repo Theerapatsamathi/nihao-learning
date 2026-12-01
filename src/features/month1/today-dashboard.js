@@ -34,6 +34,7 @@ import { isLargeHanziEnabled, setLargeHanziEnabled } from './ux-utils.js';
 import { renderToneCoachRunner } from './tone-coach.js';
 import { renderLiveVoiceCallRunner } from './live-voice-call.js';
 import { renderShadowing3RoundRunner, renderAudioLoopRunner, renderBedtime3MinRunner } from './immersion-tools.js';
+import { getActiveWeakMemory, dismissAiWeakItem } from '../../modules/ai-memory.js';
 
 let activeHubSection = 'practice'; // 'practice' | 'realworld' | 'tools'
 
@@ -56,6 +57,7 @@ export function renderTodayDashboard(core, host) {
   const intensityCfg = getIntensityConfig(intensityLv);
   const largeHanziOn = isLargeHanziEnabled();
   const rwp = realWorldProgress(ext.realWorld);
+  const weakMemoryList = getActiveWeakMemory(core, 5);
 
   // Single Primary Action priority:
   // 1) Pending Weekly Boss -> 2) Morning FSRS Gate -> 3) Memory Decay Check -> 4) Today's Daily Lesson & >=95% Exam
@@ -109,8 +111,9 @@ export function renderTodayDashboard(core, host) {
         <p class="m1-muted" style="margin:0 0 14px">${core.escapeHtml(heroSub)}</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
           <button type="button" class="btn-primary ux-primary-cta" id="td-start-15m">${core.escapeHtml(primaryBtnLabel)}</button>
+          <button type="button" class="btn-primary" id="td-smart-flow" style="background:linear-gradient(135deg,#059669,#0d9488)">⚡ Smart Flow 15 นาที (ครบ 4 ทักษะ)</button>
           <button type="button" class="btn-secondary m1-ai-btn" id="td-go-live-call">📞 โทรคุยสดครูจีน AI</button>
-          <button type="button" class="btn-secondary" id="td-go-tone-coach">📈 โค้ชตรวจการออกเสียง</button>
+          <button type="button" class="btn-secondary" id="td-go-superapp">📱 จำลองแอปจีนจริง</button>
           <button type="button" class="btn-secondary" id="td-open-dict">🔍 ค้นศัพท์ (/)</button>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center">
@@ -150,6 +153,28 @@ export function renderTodayDashboard(core, host) {
               </button>
             `).join('')}
           </div>
+        </div>
+      </div>
+    ` : ''}
+
+    ${weakMemoryList.length > 0 ? `
+      <div class="card-panel" style="margin-top:12px;border-color:rgba(139,92,246,0.42);background:rgba(139,92,246,0.06)">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <div>
+            <strong>🧠 สมุดจำจุดอ่อน AI (Closed-Loop Memory · ${weakMemoryList.length} รายการ)</strong>
+            <div class="m1-muted" style="font-size:12.5px">คำที่คุณเคยออกเสียงเพี้ยนหรือกดดูโพยจากสายโทร/Shadowing — พูดให้ได้ ≥86% เพื่อปลดล็อก!</div>
+          </div>
+          <button type="button" class="btn-primary m1-mini-btn" id="td-mem-call" style="background:linear-gradient(135deg,#7c3aed,#059669)">📞 โทรซ้อมแก้จุดอ่อนกับครูหลิน</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+          ${weakMemoryList.map((w) => `
+            <div style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:12px;background:var(--sys-surface,rgba(255,255,255,0.85));border:1px solid rgba(139,92,246,0.28);font-size:13px">
+              <strong class="hanzi-font">${core.escapeHtml(w.hz)}</strong>
+              <span style="opacity:0.75;font-size:11.5px">${w.lastScore || 70}%</span>
+              <button type="button" class="m1-chip" style="padding:2px 6px;font-size:11px" data-mem-speak="${core.escapeHtml(w.hz)}" title="ฟังเสียง">🔊</button>
+              <button type="button" class="m1-chip" style="padding:2px 6px;font-size:11px" data-mem-done="${core.escapeHtml(w.id || w.hz)}" title="จำได้แล้ว">✓</button>
+            </div>
+          `).join('')}
         </div>
       </div>
     ` : ''}
@@ -332,6 +357,28 @@ export function renderTodayDashboard(core, host) {
   host.querySelector('#td-rw-street')?.addEventListener('click', () => renderStreetListeningRunner(core, host, redrawSelf));
   host.querySelector('#td-rw-pattern')?.addEventListener('click', () => renderPatternWorkshopRunner(core, host, redrawSelf));
   host.querySelector('#td-rw-blind')?.addEventListener('click', () => renderBlindDictationRunner(core, host, redrawSelf));
+  host.querySelector('#td-smart-flow')?.addEventListener('click', async () => {
+    const { renderSmartDailyFlowRunner } = await import('../platform/smart-daily-flow.js');
+    renderSmartDailyFlowRunner(core, host, redrawSelf);
+  });
+  host.querySelector('#td-go-superapp')?.addEventListener('click', () => {
+    core.switchTab('china-superapp');
+  });
+  host.querySelector('#td-mem-call')?.addEventListener('click', () => {
+    renderLiveVoiceCallRunner(core, host, redrawSelf, {
+      initialRoleId: 'tutor',
+      missionNote: 'ครูหลินจะชวนคุยทบทวนคำที่คุณเคยติดในสมุดจำจุดอ่อน AI!'
+    });
+  });
+  host.querySelectorAll('[data-mem-speak]').forEach((b) => {
+    b.addEventListener('click', () => core.speak(b.dataset.memSpeak));
+  });
+  host.querySelectorAll('[data-mem-done]').forEach((b) => {
+    b.addEventListener('click', () => {
+      dismissAiWeakItem(core, b.dataset.memDone);
+      redrawSelf();
+    });
+  });
   host.querySelector('#td-go-live-call')?.addEventListener('click', () => renderLiveVoiceCallRunner(core, host, redrawSelf));
   host.querySelector('#td-go-tone-coach')?.addEventListener('click', () => renderToneCoachRunner(core, host, redrawSelf));
   host.querySelector('#td-go-tone-coach-card')?.addEventListener('click', () => renderToneCoachRunner(core, host, redrawSelf));

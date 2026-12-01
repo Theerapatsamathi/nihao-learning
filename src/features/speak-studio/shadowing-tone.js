@@ -94,6 +94,11 @@ function drawToneComparisonCanvas(canvas, tones, pitchPoints, heightPx = 200) {
   }
 }
 
+import {
+  recordAiWeakItem,
+  recordAiMasteredUtterance
+} from '../../modules/ai-memory.js';
+
 function renderEqualizerBarsHtml() {
   return `
     <div class="ss-live-eq" aria-hidden="true">
@@ -278,9 +283,21 @@ export function createShadowingController(core) {
             core.playChime?.('ok');
             core.addXp(10, 'speak-shadowing-pass');
             core.logActivity?.(1);
+            const redeemed = recordAiMasteredUtterance(core, { hz: item.hz, score: state.pronResult.score });
+            if (redeemed.length > 0) {
+              core.showToast?.(`🎉 แก้มือสำเร็จ! ปลดล็อก "${redeemed[0].hz}" ออกจากสมุดจุดอ่อน AI แล้ว!`);
+            }
           } else {
             core.playChime?.('err');
             addToReviewQueue(core, { hz: item.hz, py: item.py, th: item.th, source: 'Shadowing (ฝึกซ้ำ)' });
+            recordAiWeakItem(core, {
+              hz: item.hz,
+              py: item.py,
+              th: item.th,
+              score: state.pronResult.score,
+              source: `Shadowing · ${item.topic}`,
+              tip: 'วรรณยุกต์หรือพยางค์ยังไม่ครบ ระบบเก็บไว้ให้ครู AI ชวนทวนต่ออัตโนมัติ'
+            });
           }
         }
 

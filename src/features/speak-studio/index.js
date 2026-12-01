@@ -9,6 +9,7 @@ import {
   createSmartReviewController
 } from './shadowing-tone.js';
 import { renderLiveVoiceCallRunner } from '../month1/live-voice-call.js';
+import { createCdramaDubbingController } from './cdrama-dubbing.js';
 
 const core = window.NihaoCore;
 
@@ -19,12 +20,14 @@ if (core && typeof core.registerTab === 'function') {
   const shadowingCtrl = createShadowingController(core);
   const toneGraphCtrl = createToneGraphController(core);
   const smartReviewCtrl = createSmartReviewController(core);
+  const dubbingCtrl = createCdramaDubbingController(core);
   let activeLiveCallHandle = null;
 
   let activeSub = 'livecall';
 
   const SUB_TABS = [
     { id: 'livecall', label: '📞 โทรคุยสด AI' },
+    { id: 'dubbing', label: '🎬 พากย์ซีรีส์ & เพลง' },
     { id: 'shadowing', label: '🔁 Shadowing' },
     { id: 'roleplay', label: '🎭 Roleplay' },
     { id: 'freetalk', label: '🗣️ Free Talk' },
@@ -40,6 +43,10 @@ if (core && typeof core.registerTab === 'function') {
   }
 
   function renderSpeakStudio(host) {
+    if (window.__nihaoOpenSpeakSub) {
+      activeSub = window.__nihaoOpenSpeakSub;
+      window.__nihaoOpenSpeakSub = null;
+    }
     const dueCount = getDueCount();
 
     host.innerHTML = `
@@ -71,9 +78,12 @@ if (core && typeof core.registerTab === 'function') {
       if (activeSub !== 'tone') toneGraphCtrl.stop?.();
       if (activeSub !== 'shadowing') shadowingCtrl.stop?.();
       if (activeSub !== 'review') smartReviewCtrl.stop?.();
+      if (activeSub !== 'dubbing') dubbingCtrl.stop?.();
 
       if (activeSub === 'livecall') {
         activeLiveCallHandle = renderLiveVoiceCallRunner(core, stage, null);
+      } else if (activeSub === 'dubbing') {
+        dubbingCtrl.render(stage);
       } else if (activeSub === 'roleplay') {
         roleplayCtrl.render(stage);
       } else if (activeSub === 'freetalk') {

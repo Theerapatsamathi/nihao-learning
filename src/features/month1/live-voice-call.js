@@ -7,6 +7,12 @@
 
 import { startSmartVoiceCapture, addToReviewQueue } from '../speak-studio/speech.js';
 import { sendLiveVoiceCallTurn, summarizeLiveVoiceCall } from '../../modules/gcp-ai.js';
+import {
+  getActiveWeakMemory,
+  recordAiWeakItem,
+  recordAiMasteredUtterance,
+  buildWeakWordsPayload
+} from '../../modules/ai-memory.js';
 
 export const GEMINI_KEY_STORAGE = 'nihao_gemini_api_key';
 const DEFAULT_GEMINI_KEY = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_GEMINI_API_KEY) || '';
@@ -501,11 +507,16 @@ function ensureCallCss() {
   document.head.appendChild(s);
 }
 
-export function renderLiveVoiceCallRunner(core, host, onExit) {
+export function renderLiveVoiceCallRunner(core, host, onExit, options = {}) {
   ensureCallCss();
   const esc = core?.escapeHtml || ((s) => String(s ?? ''));
 
-  let roleIdx = 0;
+  const initIdx = options.initialRoleId
+    ? Math.max(0, LIVE_CALL_ROLES.findIndex((r) => r.id === options.initialRoleId))
+    : 0;
+  let roleIdx = initIdx;
+  const maxUserTurns = Number(options.maxUserTurns) || 0;
+  const customMissionNote = options.missionNote || '';
   let callState = 'idle'; // 'idle' | 'live' | 'thinking' | 'summary'
   let aiSpeaking = false;
   let userListening = false;
@@ -673,6 +684,7 @@ export function renderLiveVoiceCallRunner(core, host, onExit) {
         roleTitle: role.title,
         roleSystem: role.system,
         noThaiMode,
+        weakWords: buildWeakWordsPayload(core, 4),
         history: turns.map((t) => ({ speaker: t.speaker, hz: t.hz }))
       });
     } catch (_) {
@@ -701,6 +713,7 @@ export function renderLiveVoiceCallRunner(core, host, onExit) {
     if (destroyed) return;
 
     const spokenText = (turnRes.heardHz || userText || '').trim();
+    const tScore = Number(turnRes.toneScore) || 0;
     if (spokenText) {
       turns.push({
         speaker: 'user',
@@ -708,10 +721,27 @@ export function renderLiveVoiceCallRunner(core, host, onExit) {
         py: turnRes.heardPy || '',
         th: '',
         audioUrl,
-        toneScore: Number(turnRes.toneScore) || 0
+        toneScore: tScore
       });
       core?.addXp?.(8, 'live-voice-call-turn');
       core?.logActivity?.(1);
+
+      // Closed-Loop AI Memory hook: auto-save weak utterances (<84) or redeem mastered ones (>=86)!
+      if (tScore > 0 && tScore < 84) {
+        recordAiWeakItem(core, {
+          hz: spokenText,
+          py: turnRes.heardPy || '',
+          th: '',
+          score: tScore,
+          source: `โทรคุยสด · ${role.title.split('·')[0].trim()}`,
+          tip: turnRes.coachTip || 'ฝึกเน้นวรรณยุกต์เพิ่มอีกนิด'
+        });
+      } else if (tScore >= 86) {
+        const redeemed = recordAiMasteredUtterance(core, { hz: spokenText, score: tScore });
+        if (redeemed.length > 0) {
+          core?.showToast?.(`🎉 แก้มือสำเร็จ! พูด "${redeemed[0].hz}" ชัดเป๊ะ ปลดล็อกจากสมุดจุดอ่อนแล้ว!`);
+        }
+      }
     }
 
     turns.push({
@@ -723,6 +753,20 @@ export function renderLiveVoiceCallRunner(core, host, onExit) {
     coachWhisper = turnRes.coachTip || '';
     if (Array.isArray(turnRes.hints) && turnRes.hints.length) {
       currentHints = turnRes.hints;
+    }
+
+    const userTurnsSoFar = turns.filter((t) => t.speaker === 'user').length;
+    if (maxUserTurns > 0 && userTurnsSoFar >= maxUserTurns) {
+      callState = 'live';
+      render();
+      scrollFeedToBottom();
+      speakPartnerLine(turnRes.replyHz, role.voice, () => {
+        if (!destroyed) {
+          options.onCompleted?.({ turns, summaryData });
+          hangUpAndSummarize();
+        }
+      });
+      return;
     }
 
     callState = 'live';
@@ -954,6 +998,7 @@ export function renderLiveVoiceCallRunner(core, host, onExit) {
     }
 
     if (callState === 'idle') {
+      const activeWeak = getActiveWeakMemory(core, 4);
       host.innerHTML = `
         <div class="ss-card lv-studio">
           <div class="ss-card-top">
@@ -964,6 +1009,28 @@ export function renderLiveVoiceCallRunner(core, host, onExit) {
             </div>
             ${onExit ? `<button type="button" class="btn-secondary" id="lv-exit">← กลับ</button>` : ''}
           </div>
+
+          ${customMissionNote ? `
+            <div class="ss-pron-box" style="border-color:rgba(16,185,129,0.4);background:rgba(16,185,129,0.08)">
+              <strong>🎯 ภารกิจประจำวันนี้:</strong> ${esc(customMissionNote)}
+            </div>
+          ` : ''}
+
+          ${activeWeak.length > 0 ? `
+            <div class="ss-pron-box" style="border-color:rgba(139,92,246,0.38);background:rgba(139,92,246,0.08)">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                <strong>🧠 ความจำครู AI (Closed-Loop Memory): จำคำที่คุณเคยติดได้ ${activeWeak.length} รายการ</strong>
+                <span style="font-size:11.5px;opacity:0.8">คู่สนทนาจะชวนทวนให้ในสายอัตโนมัติ!</span>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+                ${activeWeak.map((w) => `
+                  <span class="ss-pill" style="background:rgba(139,92,246,0.16);color:var(--sys-text)">
+                    <span class="hanzi-font">${esc(w.hz)}</span> · ${w.lastScore || 70}%
+                  </span>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
 
           <div class="lv-role-grid">
             ${LIVE_CALL_ROLES.map((r, idx) => `
@@ -1172,7 +1239,18 @@ export function renderLiveVoiceCallRunner(core, host, onExit) {
         stopMicCapture();
         stopPartnerAudio();
         const h = currentHints[Number(btn.dataset.lvHintSend)];
-        if (h?.hz) processUserTurn({ userText: h.hz });
+        if (h?.hz) {
+          recordAiWeakItem(core, {
+            hz: h.hz,
+            py: h.py || '',
+            th: h.th || '',
+            score: 74,
+            source: `โพยช่วยตอบ · ${role.title.split('·')[0].trim()}`,
+            reason: 'used_hint',
+            tip: 'ประโยคที่กดใช้โพยในสายสนทนา — ลองซ้อมพูดปากเปล่าให้คล่อง!'
+          });
+          processUserTurn({ userText: h.hz });
+        }
       });
     });
 
