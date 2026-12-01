@@ -1210,6 +1210,39 @@ async function handleApi(req, res, urlObj) {
       return sendJson(res, 200, { ok: true, model, usage, turn: data });
     }
 
+    // ---- Xiaohongshu (小红书) Creator Comment Reply Endpoint ----
+    if (p === '/api/ai/xhs-reply') {
+      const authorName = String(body.authorName || '上海小鹿').slice(0, 40);
+      const postTitle = String(body.postTitle || '').slice(0, 120);
+      const postBody = String(body.postBody || '').slice(0, 320);
+      const commentText = String(body.commentText || '').trim().slice(0, 220);
+      if (!commentText) {
+        return sendJson(res, 400, { ok: false, error: 'กรุณาพิมพ์หรือพูดคอมเมนต์ก่อนส่ง' });
+      }
+
+      const { data, model } = await generateStructuredJson({
+        contents:
+          `Xiaohongshu (小红书) post by "${authorName}":\nTitle: ${postTitle}\nContent: ${postBody}\n\n` +
+          `A Thai learner commented: "${commentText}"\n` +
+          `Reply warmly in character as "${authorName}" in authentic, friendly Xiaohongshu Mandarin style (1-2 short sentences, using natural emojis), ` +
+          `provide tone-marked Pinyin (replyPy), ${uiLang} translation (replyTh), and a 1-sentence ${uiLang} coaching tip/praise about their comment (coachNote).`,
+        systemInstruction:
+          `You are a friendly Chinese Xiaohongshu lifestyle creator replying to a follower's comment. Keep Mandarin natural, HSK 1-3 friendly with light trendy flair.`,
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            replyHz: { type: Type.STRING },
+            replyPy: { type: Type.STRING },
+            replyTh: { type: Type.STRING },
+            coachNote: { type: Type.STRING }
+          },
+          required: ['replyHz', 'replyPy', 'replyTh', 'coachNote']
+        }
+      });
+
+      return sendJson(res, 200, { ok: true, model, usage, reply: data });
+    }
+
     // ---- Gemini Vision Endpoint: Handwriting Grader, Snap & Learn Camera, Handwriting Lookup ----
     if (p === '/api/ai/vision') {
       const mode = String(body.mode || 'handwriting');

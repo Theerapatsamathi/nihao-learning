@@ -10,6 +10,7 @@ import {
 } from './shadowing-tone.js';
 import { renderLiveVoiceCallRunner } from '../month1/live-voice-call.js';
 import { createCdramaDubbingController } from './cdrama-dubbing.js';
+import { createAudioCommuteController } from './audio-commute.js';
 
 const core = window.NihaoCore;
 
@@ -21,12 +22,14 @@ if (core && typeof core.registerTab === 'function') {
   const toneGraphCtrl = createToneGraphController(core);
   const smartReviewCtrl = createSmartReviewController(core);
   const dubbingCtrl = createCdramaDubbingController(core);
+  const commuteCtrl = createAudioCommuteController(core);
   let activeLiveCallHandle = null;
 
   let activeSub = 'livecall';
 
   const SUB_TABS = [
     { id: 'livecall', label: '📞 โทรคุยสด AI' },
+    { id: 'commute', label: '🎧 หูฟังไร้จอ' },
     { id: 'dubbing', label: '🎬 พากย์ซีรีส์ & เพลง' },
     { id: 'shadowing', label: '🔁 Shadowing' },
     { id: 'roleplay', label: '🎭 Roleplay' },
@@ -79,9 +82,12 @@ if (core && typeof core.registerTab === 'function') {
       if (activeSub !== 'shadowing') shadowingCtrl.stop?.();
       if (activeSub !== 'review') smartReviewCtrl.stop?.();
       if (activeSub !== 'dubbing') dubbingCtrl.stop?.();
+      if (activeSub !== 'commute') commuteCtrl.stop?.();
 
       if (activeSub === 'livecall') {
         activeLiveCallHandle = renderLiveVoiceCallRunner(core, stage, null);
+      } else if (activeSub === 'commute') {
+        commuteCtrl.render(stage);
       } else if (activeSub === 'dubbing') {
         dubbingCtrl.render(stage);
       } else if (activeSub === 'roleplay') {

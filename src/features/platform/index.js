@@ -17,6 +17,7 @@ import { renderArcadeRpgHub } from './arcade-rpg-hub.js';
 import { initZenLofiFocusMode } from './lofi-focus-mode.js';
 import { initUxPolish } from './ux-polish.js';
 import { renderChinaSuperAppSim } from './china-apps-sim.js';
+import { renderChinaImmersiveHub } from './china-immersive-hub.js';
 import { initCleanSidebarOrganizer } from './sidebar-organizer.js';
 
 const core = window.NihaoCore;
@@ -31,7 +32,7 @@ if (core) {
 
   core.registerTab({
     id: 'china-superapp',
-    label: '📱 จำลองแอปจีนจริง',
+    label: 'จำลองแอปจีนจริง',
     title: '📱 China Super-App Simulator (สั่งชานม · Didi · รถไฟใต้ดิน · Alipay)',
     desc: 'ซ้อมกดหน้าจอแอปภาษาจีนล้วนเหมือนอยู่จีนจริง พร้อมภารกิจสุ่มและแว่นขยายแอบส่องคำแปลเวลาติดขัด',
     emoji: '📱',
@@ -41,6 +42,21 @@ if (core) {
     sectionTitle: '🏠 เริ่มเรียนวันนี้',
     render(host) {
       renderChinaSuperAppSim(core, host);
+    }
+  });
+
+  core.registerTab({
+    id: 'china-immersive-hub',
+    label: 'เสี่ยวหงชู & ผ่าตัวจีน',
+    title: '📕 เสี่ยวหงชู 小红书 · 🧩 ผ่าตัวจีน LEGO X-Ray · 🀄 ไพ่นกกระจอกผสมคำ',
+    desc: 'อ่านโพสต์โซเชียลจีนเม้นต์คุยกับครีเอเตอร์ AI · ผ่าโครงสร้างซีกความหมาย+เสียงอ่านจำรวดเดียว 5 ตัว · จับคู่ไพ่นกกระจอกผสมคำศัพท์',
+    emoji: '📕',
+    iconClass: 'icon-rose',
+    badge: 'HOT',
+    section: 'vocab-read',
+    sectionTitle: '📚 คลังศัพท์ & อ่านจีนจริง',
+    render(host) {
+      renderChinaImmersiveHub(core, host);
     }
   });
 

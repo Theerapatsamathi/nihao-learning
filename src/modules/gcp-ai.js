@@ -125,6 +125,19 @@ export async function summarizeLiveVoiceCall({ roleTitle = '', history = [], lan
   return data.summary;
 }
 
+export async function replyXiaohongshuComment({ authorName = '', postTitle = '', postBody = '', commentText = '', lang = 'th' } = {}) {
+  const res = await fetch('/api/ai/xhs-reply', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Nihao-Lang': lang },
+    body: JSON.stringify({ authorName, postTitle, postBody, commentText, lang })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok || !data.reply) {
+    throw new Error(data.error || 'Xiaohongshu AI reply unavailable');
+  }
+  return data.reply;
+}
+
 export async function generatePersonalPodcast({ words = [], topic = 'ชีวิตประจำวันในจีน', level = 'HSK 1-2', lang = 'th' } = {}) {
   const res = await fetch('/api/ai/podcast', {
     method: 'POST',

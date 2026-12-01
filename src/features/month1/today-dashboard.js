@@ -112,9 +112,10 @@ export function renderTodayDashboard(core, host) {
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
           <button type="button" class="btn-primary ux-primary-cta" id="td-start-15m">${core.escapeHtml(primaryBtnLabel)}</button>
           <button type="button" class="btn-primary" id="td-smart-flow" style="background:linear-gradient(135deg,#059669,#0d9488)">⚡ Smart Flow 15 นาที (ครบ 4 ทักษะ)</button>
-          <button type="button" class="btn-secondary m1-ai-btn" id="td-go-live-call">📞 โทรคุยสดครูจีน AI</button>
-          <button type="button" class="btn-secondary" id="td-go-superapp">📱 จำลองแอปจีนจริง</button>
-          <button type="button" class="btn-secondary" id="td-open-dict">🔍 ค้นศัพท์ (/)</button>
+          <button type="button" class="btn-secondary m1-ai-btn" id="td-go-live-call">📞 โทรคุยสด AI</button>
+          <button type="button" class="btn-secondary" id="td-go-commute">🎧 หูฟังไร้จอ</button>
+          <button type="button" class="btn-secondary" id="td-go-superapp">📱 แอปจีนจำลอง</button>
+          <button type="button" class="btn-secondary" id="td-go-xhs">📕 เสี่ยวหงชู & ผ่าตัวจีน</button>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center">
           <div class="m1-chip-row" role="group" aria-label="ระดับความเข้มข้น">
@@ -363,6 +364,13 @@ export function renderTodayDashboard(core, host) {
   });
   host.querySelector('#td-go-superapp')?.addEventListener('click', () => {
     core.switchTab('china-superapp');
+  });
+  host.querySelector('#td-go-commute')?.addEventListener('click', () => {
+    window.__nihaoOpenSpeakSub = 'commute';
+    core.switchTab('speak-studio');
+  });
+  host.querySelector('#td-go-xhs')?.addEventListener('click', () => {
+    core.switchTab('china-immersive-hub');
   });
   host.querySelector('#td-mem-call')?.addEventListener('click', () => {
     renderLiveVoiceCallRunner(core, host, redrawSelf, {

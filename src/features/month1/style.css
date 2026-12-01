@@ -437,7 +437,10 @@
   border-color: rgba(0, 122, 255, 0.35);
 }
 
-/* 2. Mobile Bottom Navigation Bar (Thumb-Zone) */
+/* 2. Mobile Bottom Navigation Bar (Thumb-Zone) + Desktop Bottom FAB Clearance */
+.content-wrap {
+  padding-bottom: 92px;
+}
 .ux-bottom-nav {
   display: none;
 }

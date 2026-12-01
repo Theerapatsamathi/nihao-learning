@@ -110,3 +110,48 @@ test('Smart Daily Flow 15-Minute pack selector is deterministic by date and comp
   assert.ok(p1.shadowing.length >= 2);
   assert.ok(p1.callRoleId);
 });
+
+import { HANZI_FAMILIES, buildFusionQuestions } from '../src/features/platform/hanzi-xray.js';
+import { XHS_POSTS } from '../src/features/platform/xiaohongshu-feed.js';
+import { COMMUTE_PACKS } from '../src/features/speak-studio/audio-commute.js';
+import { MAHJONG_DECKS, buildShuffledMahjongTiles } from '../src/features/platform/hanzi-mahjong.js';
+
+test('Hanzi LEGO X-Ray provides 6 phonetic root families and valid fusion forge questions', () => {
+  assert.ok(HANZI_FAMILIES.length >= 6);
+  const questions = buildFusionQuestions();
+  assert.ok(questions.length >= 20);
+  for (const q of questions) {
+    assert.ok(q.root && q.hz && q.py && q.th && q.radical);
+  }
+});
+
+test('Xiaohongshu Feed provides authentic posts with viral slang and quick comment starters', () => {
+  assert.ok(XHS_POSTS.length >= 4);
+  for (const p of XHS_POSTS) {
+    assert.ok(p.id && p.author && p.titleHz && p.bodyHz && p.photo);
+    assert.ok(Array.isArray(p.slang) && p.slang.length >= 3);
+    assert.ok(Array.isArray(p.quickComments) && p.quickComments.length >= 2);
+  }
+});
+
+test('Hands-Free Audio Quiz Commute packs contain Thai prompts and Mandarin answers', () => {
+  assert.ok(COMMUTE_PACKS.length >= 3);
+  for (const pk of COMMUTE_PACKS) {
+    assert.ok(pk.id && pk.items.length >= 4);
+    for (const it of pk.items) {
+      assert.ok(it.thPrompt && it.hz && it.py);
+    }
+  }
+});
+
+test('Hanzi Mahjong Tile Fusion builds 16 shuffled tiles per 8-word compound deck', () => {
+  assert.equal(MAHJONG_DECKS.length, 3);
+  for (const d of MAHJONG_DECKS) {
+    assert.equal(d.words.length, 8);
+    const tiles = buildShuffledMahjongTiles(d.words);
+    assert.equal(tiles.length, 16);
+    for (const w of d.words) {
+      assert.equal(w.c1 + w.c2, w.hz);
+    }
+  }
+});

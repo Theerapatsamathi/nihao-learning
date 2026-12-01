@@ -16,7 +16,7 @@ const PRIMARY_SECTIONS = [
   {
     id: 'vocab-read',
     title: '📚 คลังศัพท์ & อ่านจีนจริง',
-    tabs: ['vocab', 'games-reading']
+    tabs: ['vocab', 'china-immersive-hub', 'games-reading']
   },
   {
     id: 'write-studio',
