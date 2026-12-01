@@ -30,6 +30,7 @@ const PORT = Number(process.env.PORT || 8080);
 
 const MODEL_CANDIDATES = [
   process.env.GEMINI_MODEL,
+  'gemini-3-flash-preview',
   'gemini-2.5-flash',
   'gemini-2.0-flash'
 ].filter((m, i, a) => Boolean(m) && a.indexOf(m) === i);
@@ -55,24 +56,30 @@ function isAiConfigured() {
   );
 }
 
-function createGenAiClient() {
+function createGenAiClient(modelName = '') {
   if (process.env.GOOGLE_GENAI_USE_VERTEXAI === 'true') {
+    const defaultLoc = String(modelName).startsWith('gemini-3')
+      ? 'global'
+      : (process.env.GOOGLE_CLOUD_LOCATION || 'global');
     return new GoogleGenAI({
       vertexai: true,
       project: process.env.GOOGLE_CLOUD_PROJECT,
-      location: process.env.GOOGLE_CLOUD_LOCATION || 'us-central1'
+      location: process.env.GEMINI_VERTEX_LOCATION || defaultLoc
     });
   }
   return new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY });
 }
 
 async function generateStructuredJson({ contents, systemInstruction, responseSchema }) {
-  const ai = createGenAiClient();
   let lastErr = null;
   for (const model of MODEL_CANDIDATES) {
     try {
+      const ai = createGenAiClient(model);
       const config = { systemInstruction, responseMimeType: 'application/json' };
       if (responseSchema) config.responseSchema = responseSchema;
+      if (String(model).startsWith('gemini-3')) {
+        config.thinkingConfig = { thinkingBudget: 0 };
+      }
       const res = await ai.models.generateContent({ model, contents, config });
       const raw = String(res.text || '').trim();
       if (!raw) throw new Error('Empty model response');
@@ -846,7 +853,7 @@ async function handleApi(req, res, urlObj) {
     if (p === '/api/ai/china-news') {
       const topic = String(body.topic || 'เทรนด์และข่าวสนุกๆ ในจีนวันนี้').trim().slice(0, 100);
       const level = String(body.level || 'HSK 1-3').trim().slice(0, 20);
-      const ai = createGenAiClient();
+      const ai = createGenAiClient(MODEL_CANDIDATES[0]);
       let groundingText = '';
       try {
         const gRes = await ai.models.generateContent({
