@@ -8,6 +8,7 @@ import {
   createToneGraphController,
   createSmartReviewController
 } from './shadowing-tone.js';
+import { renderLiveVoiceCallRunner } from '../month1/live-voice-call.js';
 
 const core = window.NihaoCore;
 
@@ -18,13 +19,15 @@ if (core && typeof core.registerTab === 'function') {
   const shadowingCtrl = createShadowingController(core);
   const toneGraphCtrl = createToneGraphController(core);
   const smartReviewCtrl = createSmartReviewController(core);
+  let activeLiveCallHandle = null;
 
-  let activeSub = 'roleplay';
+  let activeSub = 'livecall';
 
   const SUB_TABS = [
+    { id: 'livecall', label: '📞 โทรคุยสด AI' },
+    { id: 'shadowing', label: '🔁 Shadowing' },
     { id: 'roleplay', label: '🎭 Roleplay' },
     { id: 'freetalk', label: '🗣️ Free Talk' },
-    { id: 'shadowing', label: '🔁 Shadowing' },
     { id: 'teacher', label: '🙋 ถามครู' },
     { id: 'tone', label: '📈 วรรณยุกต์' },
     { id: 'review', label: '🧠 ทบทวนพูด' }
@@ -61,15 +64,29 @@ if (core && typeof core.registerTab === 'function') {
 
     const stage = host.querySelector('#ss-stage');
     const renderActive = () => {
+      if (activeLiveCallHandle) {
+        activeLiveCallHandle.stop?.();
+        activeLiveCallHandle = null;
+      }
       if (activeSub !== 'tone') toneGraphCtrl.stop?.();
       if (activeSub !== 'shadowing') shadowingCtrl.stop?.();
       if (activeSub !== 'review') smartReviewCtrl.stop?.();
-      if (activeSub === 'roleplay') roleplayCtrl.render(stage);
-      else if (activeSub === 'freetalk') freeTalkCtrl.render(stage);
-      else if (activeSub === 'shadowing') shadowingCtrl.render(stage);
-      else if (activeSub === 'teacher') askTeacherCtrl.render(stage);
-      else if (activeSub === 'tone') toneGraphCtrl.render(stage);
-      else if (activeSub === 'review') smartReviewCtrl.render(stage);
+
+      if (activeSub === 'livecall') {
+        activeLiveCallHandle = renderLiveVoiceCallRunner(core, stage, null);
+      } else if (activeSub === 'roleplay') {
+        roleplayCtrl.render(stage);
+      } else if (activeSub === 'freetalk') {
+        freeTalkCtrl.render(stage);
+      } else if (activeSub === 'shadowing') {
+        shadowingCtrl.render(stage);
+      } else if (activeSub === 'teacher') {
+        askTeacherCtrl.render(stage);
+      } else if (activeSub === 'tone') {
+        toneGraphCtrl.render(stage);
+      } else if (activeSub === 'review') {
+        smartReviewCtrl.render(stage);
+      }
     };
 
     host.querySelectorAll('.ss-subnav-btn').forEach((btn) => {
@@ -86,7 +103,7 @@ if (core && typeof core.registerTab === 'function') {
     id: 'speak-studio',
     label: 'Speak Studio 🎙️',
     title: 'Speak Studio 🎙️',
-    desc: 'ฝึกพูดภาษาจีนแบบลงมือจริง: Roleplay 10 สถานการณ์, Free Talk, Shadowing, ถามครู, กราฟวรรณยุกต์ และทบทวนพูด',
+    desc: 'ฝึกพูดภาษาจีนแบบลงมือจริง: โทรคุยสดกับคนจีน AI, Shadowing 2.0, Roleplay 10 สถานการณ์, Free Talk, ถามครู และกราฟวรรณยุกต์',
     emoji: '🎙️',
     section: 'speak',
     sectionTitle: '🎙️ Speaking First',

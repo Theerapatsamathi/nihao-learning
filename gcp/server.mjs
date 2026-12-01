@@ -680,9 +680,9 @@ async function handleApi(req, res, urlObj) {
     return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
   }
 
-  // AI Endpoints (/api/ai/tutor, /api/ai/speak, /api/ai/speak-audio, /api/ai/story, /api/ai/vocab-story, /api/ai/vision, /api/ai/stt, /api/ai/imagen, /api/ai/translate)
+  // AI Endpoints (/api/ai/tutor, /api/ai/speak, /api/ai/speak-audio, /api/ai/voice-call, /api/ai/story, /api/ai/vocab-story, /api/ai/vision, /api/ai/stt, /api/ai/imagen, /api/ai/translate)
   if (p.startsWith('/api/ai/') && req.method === 'POST') {
-    const maxBytes = (p === '/api/ai/vision' || p === '/api/ai/stt' || p === '/api/ai/speak-audio') ? 6 * 1024 * 1024 : 256 * 1024;
+    const maxBytes = (p === '/api/ai/vision' || p === '/api/ai/stt' || p === '/api/ai/speak-audio' || p === '/api/ai/voice-call') ? 6 * 1024 * 1024 : 256 * 1024;
     const body = await readJsonBody(req, maxBytes);
 
     // ---- Cloud Speech-to-Text V2 (Chirp 2) Endpoint (works even without Gemini API key if GCP token present) ----
@@ -1084,6 +1084,112 @@ async function handleApi(req, res, urlObj) {
         }
       });
       return sendJson(res, 200, { ok: true, model, usage, evaluation: data });
+    }
+
+    // ---- Zero-Setup Live AI Voice Call Endpoint (Multimodal Audio Turn + Dynamic Hints + Summary) ----
+    if (p === '/api/ai/voice-call') {
+      const callMode = String(body.mode || 'turn');
+      const roleTitle = String(body.roleTitle || 'ครูจีนใจดี').slice(0, 80);
+      const roleSystem = String(body.roleSystem || 'You are a warm Mandarin Chinese tutor for Thai beginners.').slice(0, 600);
+      const noThaiMode = Boolean(body.noThaiMode);
+      const history = Array.isArray(body.history)
+        ? body.history.slice(-10).map((h) => ({
+            speaker: h?.speaker === 'user' ? 'Learner' : 'Partner',
+            text: String(h?.hz || h?.text || '').slice(0, 220)
+          }))
+        : [];
+
+      if (callMode === 'summary') {
+        const transcriptStr = history.map((h) => `${h.speaker}: ${h.text}`).join('\n') || '(short call)';
+        const { data, model } = await generateStructuredJson({
+          contents: `Roleplay scenario: "${roleTitle}"\nCall transcript:\n${transcriptStr}\nSummarize the learner's speaking performance warmly in ${uiLang}.`,
+          systemInstruction:
+            `You are an encouraging Mandarin speaking coach for ${uiLang} learners. Return JSON: ` +
+            `{overallScore (0-100), fluencyScore (0-100), vocabScore (0-100), summary (${uiLang}), keyTakeaways (array of 2-3 useful Mandarin phrases {hz, py, th})}.`,
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              overallScore: { type: Type.INTEGER },
+              fluencyScore: { type: Type.INTEGER },
+              vocabScore: { type: Type.INTEGER },
+              summary: { type: Type.STRING },
+              keyTakeaways: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: { hz: { type: Type.STRING }, py: { type: Type.STRING }, th: { type: Type.STRING } },
+                  required: ['hz', 'py', 'th']
+                }
+              }
+            },
+            required: ['overallScore', 'fluencyScore', 'vocabScore', 'summary', 'keyTakeaways']
+          }
+        });
+        return sendJson(res, 200, { ok: true, model, usage, summary: data });
+      }
+
+      const rawAudio = String(body.audio || '').trim();
+      const m = rawAudio.match(/^data:(audio\/[a-z0-9.+-]+)(?:;[^,]*)?;base64,([A-Za-z0-9+/=\s]+)$/i);
+      const mimeType = m ? m[1].toLowerCase() : 'audio/webm';
+      const audioData = m ? m[2].replace(/\s+/g, '') : '';
+      const userText = String(body.userText || '').trim().slice(0, 300);
+
+      if (!audioData && !userText) {
+        return sendJson(res, 400, { ok: false, error: 'Missing voice audio or text' });
+      }
+
+      const historyStr = history.map((h) => `${h.speaker}: ${h.text}`).join('\n');
+      const parts = [];
+      if (audioData && audioData.length >= 32) {
+        parts.push({ inlineData: { mimeType, data: audioData } });
+      }
+      parts.push({
+        text:
+          `Roleplay persona: ${roleTitle}\n` +
+          `Persona instructions: ${roleSystem}\n` +
+          (noThaiMode
+            ? `STRICT IMMERSION: Reply 100% in natural HSK 1-3 Mandarin Chinese in replyHz (keep replyTh in ${uiLang} only for optional subtitle).\n`
+            : `If the learner asks a question in ${uiLang} or struggles, answer warmly in simple Mandarin in replyHz and explain helpfully in coachTip (${uiLang}).\n`) +
+          (historyStr ? `Conversation so far:\n${historyStr}\n` : '') +
+          (userText ? `Speech recognition hint (may have homophone errors, trust audio if attached): "${userText}"\n` : '') +
+          `Respond naturally in character in 1-2 short spoken Mandarin sentences (replyHz) with accurate tone-marked Pinyin (replyPy) and ${uiLang} translation (replyTh). ` +
+          `Also transcribe what the learner actually said (heardHz, heardPy), give a pronunciation/tone score (toneScore 0-100) and a brief 1-sentence coaching tip in ${uiLang} (coachTip), ` +
+          `and provide 2 natural Mandarin reply suggestions (hints) the learner could say next.`
+      });
+
+      const { data, model } = await generateStructuredJson({
+        contents: [{ role: 'user', parts }],
+        systemInstruction:
+          `You are a live voice conversation partner & Mandarin coach for ${uiLang} learners. Keep spoken replies natural, concise (12-35 Chinese characters), and engaging so the phone call flows smoothly.`,
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            heardHz: { type: Type.STRING },
+            heardPy: { type: Type.STRING },
+            replyHz: { type: Type.STRING },
+            replyPy: { type: Type.STRING },
+            replyTh: { type: Type.STRING },
+            coachTip: { type: Type.STRING },
+            toneScore: { type: Type.INTEGER },
+            hints: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  level: { type: Type.STRING },
+                  hz: { type: Type.STRING },
+                  py: { type: Type.STRING },
+                  th: { type: Type.STRING }
+                },
+                required: ['level', 'hz', 'py', 'th']
+              }
+            }
+          },
+          required: ['heardHz', 'heardPy', 'replyHz', 'replyPy', 'replyTh', 'coachTip', 'toneScore', 'hints']
+        }
+      });
+
+      return sendJson(res, 200, { ok: true, model, usage, turn: data });
     }
 
     // ---- Gemini Vision Endpoint: Handwriting Grader, Snap & Learn Camera, Handwriting Lookup ----

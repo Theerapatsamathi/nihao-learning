@@ -74,6 +74,55 @@ export async function evaluateSpeakingAudio({ audioBlob, targetHz = '', targetPy
   return data;
 }
 
+export async function sendLiveVoiceCallTurn({
+  audioBlob = null,
+  userText = '',
+  roleTitle = '',
+  roleSystem = '',
+  noThaiMode = false,
+  history = [],
+  lang = 'th'
+} = {}) {
+  const audio = audioBlob ? await blobToBase64(audioBlob) : '';
+  const res = await fetch('/api/ai/voice-call', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Nihao-Lang': lang },
+    body: JSON.stringify({
+      mode: 'turn',
+      audio,
+      userText,
+      roleTitle,
+      roleSystem,
+      noThaiMode,
+      history,
+      lang
+    })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok || !data.turn) {
+    throw new Error(data.error || 'Voice call AI unavailable');
+  }
+  return data.turn;
+}
+
+export async function summarizeLiveVoiceCall({ roleTitle = '', history = [], lang = 'th' } = {}) {
+  const res = await fetch('/api/ai/voice-call', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Nihao-Lang': lang },
+    body: JSON.stringify({
+      mode: 'summary',
+      roleTitle,
+      history,
+      lang
+    })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok || !data.summary) {
+    throw new Error(data.error || 'Call summary unavailable');
+  }
+  return data.summary;
+}
+
 export async function generatePersonalPodcast({ words = [], topic = 'ชีวิตประจำวันในจีน', level = 'HSK 1-2', lang = 'th' } = {}) {
   const res = await fetch('/api/ai/podcast', {
     method: 'POST',

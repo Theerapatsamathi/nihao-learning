@@ -20,6 +20,9 @@ import {
   speakSlow,
   renderAiCoachCardHtml
 } from '../src/features/speak-studio/speech.js';
+import {
+  LIVE_CALL_ROLES
+} from '../src/features/month1/live-voice-call.js';
 
 test('data packs meet minimum counts and structure', () => {
   assert.ok(ROLEPLAY_SCENARIOS.length >= 10, 'at least 10 roleplay scenarios');
@@ -155,4 +158,14 @@ test('renderAiCoachCardHtml renders scores, heard text, and tips safely', () => 
   assert.ok(html.includes('85%'));
   assert.ok(html.includes('你好'));
   assert.ok(html.includes('เสียง 3 ชัดเจนดีมาก'));
+});
+
+test('LIVE_CALL_ROLES provides 6 zero-setup personas with greetings, voices, and lifesaver hints', () => {
+  assert.equal(LIVE_CALL_ROLES.length, 6);
+  for (const role of LIVE_CALL_ROLES) {
+    assert.ok(role.id && role.title && role.emoji);
+    assert.ok(role.voice === 'female' || role.voice === 'male');
+    assert.ok(role.greeting?.hz && role.greeting?.py && role.greeting?.th);
+    assert.ok(Array.isArray(role.initialHints) && role.initialHints.length >= 2);
+  }
 });
