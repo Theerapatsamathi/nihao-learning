@@ -14,5 +14,7 @@ COPY package.json ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/gcp ./gcp
+COPY --from=builder /app/src/core ./src/core
+COPY --from=builder /app/src/languages ./src/languages
 EXPOSE 8080
 CMD ["node", "gcp/server.mjs"]

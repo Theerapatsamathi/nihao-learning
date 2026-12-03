@@ -226,19 +226,54 @@ export async function gcsPut(objectPath, buffer, contentType = 'application/octe
 
 // ---- Cloud Text-to-Speech (Chirp 3: HD Voices with Wavenet/Neural2 fallback + GCS Cache) ----
 
-export async function synthesizeCloudTts(text, lang = 'zh-CN', rate = null, voiceGender = 'female') {
-  const isThai = String(lang).toLowerCase().startsWith('th');
+export function resolveCloudTtsVoices(lang = 'zh-CN', voiceGender = 'female') {
+  const norm = String(lang || 'zh-CN').trim().toLowerCase();
   const isMale = String(voiceGender).toLowerCase() === 'male';
-  const primaryVoice = isThai
-    ? { languageCode: 'th-TH', name: isMale ? 'th-TH-Chirp3-HD-Charon' : (process.env.GCP_TTS_VOICE_TH || 'th-TH-Chirp3-HD-Aoede') }
-    : { languageCode: 'cmn-CN', name: isMale ? 'cmn-CN-Chirp3-HD-Charon' : (process.env.GCP_TTS_VOICE_ZH || 'cmn-CN-Chirp3-HD-Aoede') };
-  const fallbackVoice = isThai
-    ? { languageCode: 'th-TH', name: 'th-TH-Neural2-C' }
-    : { languageCode: 'cmn-CN', name: isMale ? 'cmn-CN-Wavenet-B' : 'cmn-CN-Wavenet-A' };
+
+  if (norm.startsWith('th')) {
+    return {
+      primaryVoice: { languageCode: 'th-TH', name: isMale ? 'th-TH-Chirp3-HD-Charon' : (process.env.GCP_TTS_VOICE_TH || 'th-TH-Chirp3-HD-Aoede') },
+      fallbackVoice: { languageCode: 'th-TH', name: 'th-TH-Neural2-C' }
+    };
+  }
+  if (norm.startsWith('en')) {
+    const isUk = norm.includes('gb') || norm.includes('uk');
+    const code = isUk ? 'en-GB' : 'en-US';
+    return {
+      primaryVoice: { languageCode: code, name: isMale ? `${code}-Chirp3-HD-Charon` : (process.env.GCP_TTS_VOICE_EN || `${code}-Chirp3-HD-Aoede`) },
+      fallbackVoice: { languageCode: code, name: isMale ? `${code}-Neural2-D` : `${code}-Neural2-F` }
+    };
+  }
+  if (norm.startsWith('ja') || norm === 'jp') {
+    return {
+      primaryVoice: { languageCode: 'ja-JP', name: isMale ? 'ja-JP-Chirp3-HD-Charon' : (process.env.GCP_TTS_VOICE_JA || 'ja-JP-Chirp3-HD-Aoede') },
+      fallbackVoice: { languageCode: 'ja-JP', name: isMale ? 'ja-JP-Neural2-C' : 'ja-JP-Neural2-B' }
+    };
+  }
+  return {
+    primaryVoice: { languageCode: 'cmn-CN', name: isMale ? 'cmn-CN-Chirp3-HD-Charon' : (process.env.GCP_TTS_VOICE_ZH || 'cmn-CN-Chirp3-HD-Aoede') },
+    fallbackVoice: { languageCode: 'cmn-CN', name: isMale ? 'cmn-CN-Wavenet-B' : 'cmn-CN-Wavenet-A' }
+  };
+}
+
+export function resolveCloudSttCode(lang = 'cmn-Hans-CN') {
+  const norm = String(lang || 'cmn-Hans-CN').trim().toLowerCase();
+  if (norm.startsWith('th')) return { v2: 'th-TH', v1: 'th-TH' };
+  if (norm.startsWith('en')) {
+    const code = norm.includes('gb') ? 'en-GB' : 'en-US';
+    return { v2: code, v1: code };
+  }
+  if (norm.startsWith('ja') || norm === 'jp') return { v2: 'ja-JP', v1: 'ja-JP' };
+  if (norm.startsWith('zh') || norm.startsWith('cmn')) return { v2: 'cmn-Hans-CN', v1: 'zh' };
+  return { v2: String(lang), v1: String(lang) };
+}
+
+export async function synthesizeCloudTts(text, lang = 'zh-CN', rate = null, voiceGender = 'female') {
+  const { primaryVoice, fallbackVoice } = resolveCloudTtsVoices(lang, voiceGender);
 
   const clampedRate = rate ? Math.max(0.5, Math.min(1.5, Number(rate) || 1.0)) : null;
   const rateTag = clampedRate ? `r${clampedRate.toFixed(2)}` : 'rdef';
-  const cacheObj = `tts/${primaryVoice.name}_${rateTag}_${sha256Hex(`${lang}:${text}`)}.mp3`;
+  const cacheObj = `tts/${primaryVoice.languageCode}/${primaryVoice.name}_${rateTag}_${sha256Hex(`${lang}:${text}`)}.mp3`;
   const cached = await gcsGet(cacheObj);
   if (cached) return { buffer: cached, source: 'gcs-cache' };
 
@@ -279,6 +314,7 @@ export async function transcribeCloudStt(audioBase64, languageCode = 'cmn-Hans-C
   const token = await getGcpAccessToken();
   if (!project || !token || !audioBase64) return null;
 
+  const codes = resolveCloudSttCode(languageCode);
   const sttLocation = process.env.GCP_STT_LOCATION || 'us-central1';
   const v2Url = `https://${sttLocation}-speech.googleapis.com/v2/projects/${encodeURIComponent(project)}/locations/${encodeURIComponent(sttLocation)}/recognizers/_:recognize`;
 
@@ -289,7 +325,7 @@ export async function transcribeCloudStt(audioBase64, languageCode = 'cmn-Hans-C
       body: JSON.stringify({
         config: {
           autoDecodingConfig: {},
-          languageCodes: [languageCode],
+          languageCodes: [codes.v2],
           model: 'chirp_2',
           features: {
             enableAutomaticPunctuation: true,
@@ -312,7 +348,7 @@ export async function transcribeCloudStt(audioBase64, languageCode = 'cmn-Hans-C
         word: String(w.word || ''),
         confidence: Number(w.confidence || avgConf)
       }));
-      return { transcript, confidence: Math.round(avgConf * 100), words, engine: 'chirp-2' };
+      return { transcript, confidence: Math.round(avgConf * 100), words, engine: 'chirp-2', languageCode: codes.v2 };
     }
   } catch {
     // Fall through to STT V1 fallback
@@ -325,7 +361,7 @@ export async function transcribeCloudStt(audioBase64, languageCode = 'cmn-Hans-C
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         config: {
-          languageCode: languageCode === 'cmn-Hans-CN' ? 'zh' : languageCode,
+          languageCode: codes.v1,
           enableAutomaticPunctuation: true,
           enableWordConfidence: true
         },

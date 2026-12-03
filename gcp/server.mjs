@@ -22,6 +22,7 @@ import {
   getProjectId,
   verifyFirebaseIdToken
 } from './gcp-services.mjs';
+import { getLanguageAdapter, listLanguageAdapters } from '../src/languages/registry.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -45,6 +46,9 @@ const friendsStore = new Map();
 const arenaRoomsStore = new Map();
 const arenaSquadsStore = new Map();
 const raidStore = new Map();
+const studyRoomPresence = new Map();
+const studyRoomCheers = [];
+const classroomsStore = new Map();
 const arenaFeedStore = [];
 const ttsCache = new Map();
 
@@ -89,6 +93,45 @@ async function generateStructuredJson({ contents, systemInstruction, responseSch
     }
   }
   throw lastErr || new Error('All Gemini models failed');
+}
+
+async function streamStructuredJsonSse(res, { contents, systemInstruction, responseSchema, usage, resultField = 'reply' }) {
+  let lastErr = null;
+  for (const model of MODEL_CANDIDATES) {
+    try {
+      const ai = createGenAiClient(model);
+      const config = { systemInstruction, responseMimeType: 'application/json' };
+      if (responseSchema) config.responseSchema = responseSchema;
+      if (String(model).startsWith('gemini-3')) {
+        config.thinkingConfig = { thinkingBudget: 0 };
+      }
+      const stream = await ai.models.generateContentStream({ model, contents, config });
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no'
+      });
+      let acc = '';
+      for await (const chunk of stream) {
+        const piece = String(chunk?.text || '');
+        if (piece) {
+          acc += piece;
+          res.write(`data: ${JSON.stringify({ type: 'delta', text: piece })}\n\n`);
+        }
+      }
+      const parsed = JSON.parse(acc.trim());
+      res.write(`data: ${JSON.stringify({ type: 'done', ok: true, model, usage, [resultField]: parsed })}\n\n`);
+      return res.end();
+    } catch (err) {
+      lastErr = err;
+      if (res.headersSent) {
+        res.write(`data: ${JSON.stringify({ type: 'error', error: 'AI stream interrupted' })}\n\n`);
+        return res.end();
+      }
+    }
+  }
+  throw lastErr || new Error('All Gemini streaming models failed');
 }
 
 function parseDataUrlImage(imageStr) {
@@ -274,6 +317,12 @@ async function handleApi(req, res, urlObj) {
     return sendJson(res, 200, {
       ok: true,
       project: getProjectId() || null,
+      supportedCourses: listLanguageAdapters().map((a) => ({
+        id: a.id,
+        bcp47: a.bcp47,
+        flag: a.flag,
+        levelSystem: a.levelSystem
+      })),
       services: {
         vertexGemini: vertex || isAiConfigured(),
         chirp3HdTts: hasProject,
@@ -490,6 +539,92 @@ async function handleApi(req, res, urlObj) {
     return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
   }
 
+  // ---- Teacher & Classroom Dashboard API (Firestore + L1 cache) ----
+  if (p === '/api/classroom') {
+    if (req.method === 'GET') {
+      const code = String(urlObj.searchParams.get('code') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+      if (!code) return sendJson(res, 400, { ok: false, error: 'Missing code' });
+      const room = (await firestoreGet('nihao_classrooms', code)) || classroomsStore.get(code);
+      if (!room) return sendJson(res, 404, { ok: false, error: 'Classroom not found' });
+      classroomsStore.set(code, room);
+      return sendJson(res, 200, { ok: true, room });
+    }
+    if (req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const action = String(body.action || 'create');
+      if (action === 'create' && body.room) {
+        const code = String(body.room.code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || 'CLS101';
+        const room = {
+          code,
+          name: String(body.room.name || 'ห้องเรียน').slice(0, 80),
+          teacherName: String(body.room.teacherName || authInfo.name || 'คุณครู').slice(0, 40),
+          course: String(body.room.course || 'zh').slice(0, 8),
+          assignment: body.room.assignment || null,
+          createdAt: new Date().toISOString(),
+          students: []
+        };
+        classroomsStore.set(code, room);
+        await firestoreSet('nihao_classrooms', code, room);
+        return sendJson(res, 200, { ok: true, room });
+      }
+      const code = String(body.code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+      let room = (await firestoreGet('nihao_classrooms', code)) || classroomsStore.get(code);
+      if (!room) {
+        room = { code, name: `ห้องเรียน ${code}`, teacherName: 'คุณครู', course: 'zh', assignment: body.assignment || null, students: [] };
+      }
+      if (action === 'assign' && body.assignment) {
+        room.assignment = body.assignment;
+      } else if (action === 'submit' && body.student) {
+        const st = {
+          userId: String(body.student.userId || userId).slice(0, 80),
+          name: String(body.student.name || authInfo.name || 'นักเรียน').slice(0, 40),
+          avatar: String(body.student.avatar || '🐼').slice(0, 8),
+          xpSubmitted: Math.max(0, Math.min(500000, Number(body.student.xpSubmitted || 0))),
+          completed: Boolean(body.student.completed),
+          accuracy: Math.max(0, Math.min(100, Number(body.student.accuracy || 0))),
+          weakWords: Array.isArray(body.student.weakWords) ? body.student.weakWords.slice(0, 5).map((w) => String(w).slice(0, 24)) : [],
+          updatedAt: new Date().toISOString()
+        };
+        if (!Array.isArray(room.students)) room.students = [];
+        const idx = room.students.findIndex((x) => x.userId === st.userId);
+        if (idx >= 0) room.students[idx] = st;
+        else room.students.unshift(st);
+        room.students = room.students.slice(0, 80);
+      }
+      classroomsStore.set(code, room);
+      await firestoreSet('nihao_classrooms', code, room);
+      return sendJson(res, 200, { ok: true, room });
+    }
+    return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
+  }
+
+  // ---- Live Co-op Lofi Study Room API ----
+  if (p === '/api/arena/study-room') {
+    const pruneCutoff = Date.now() - 30 * 60 * 1000;
+    for (const [uid, rec] of studyRoomPresence.entries()) {
+      if ((rec.ts || 0) < pruneCutoff) studyRoomPresence.delete(uid);
+    }
+    if (req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const name = String(body.name || authInfo.name || 'ผู้เรียน').slice(0, 36);
+      const avatar = String(body.avatar || '🐼').slice(0, 8);
+      const status = String(body.status || 'กำลังโฟกัส 🍵').slice(0, 80);
+      studyRoomPresence.set(userId, { userId, name, avatar, status, ts: Date.now() });
+      const sticker = String(body.sticker || '').trim().slice(0, 48);
+      if (sticker) {
+        studyRoomCheers.unshift({ name, avatar, sticker, at: new Date().toISOString() });
+        if (studyRoomCheers.length > 15) studyRoomCheers.length = 15;
+      }
+    }
+    return sendJson(res, 200, {
+      ok: true,
+      room: {
+        members: [...studyRoomPresence.values()].slice(0, 20),
+        cheers: studyRoomCheers.slice(0, 8)
+      }
+    });
+  }
+
   // ---- Weekend Co-op Boss Raid API ----
   if (p === '/api/arena/raid') {
     const weekId = getIsoWeekId();
@@ -696,7 +831,8 @@ async function handleApi(req, res, urlObj) {
     if (p === '/api/ai/stt') {
       const rawAudio = String(body.audio || '').trim();
       const b64 = rawAudio.includes(',') ? rawAudio.split(',').pop().replace(/\s+/g, '') : rawAudio.replace(/\s+/g, '');
-      const lang = String(body.lang || 'cmn-Hans-CN').trim();
+      const sttCourse = getLanguageAdapter(req.headers['x-nihao-course'] || body.course || 'zh');
+      const lang = String(body.lang || sttCourse.gcpSttCode || 'cmn-Hans-CN').trim();
       if (!b64 || b64.length < 32) {
         return sendJson(res, 400, { ok: false, error: 'Missing or invalid audio payload' });
       }
@@ -762,6 +898,8 @@ async function handleApi(req, res, urlObj) {
       return sendJson(res, 429, { ok: false, code: 'RATE_LIMITED', error: `ครบโควตา AI วันนี้แล้ว (${DAILY_AI_LIMIT} ครั้ง/วัน)` });
     }
     const uiLang = String(req.headers['x-nihao-lang'] || body.lang || 'th').toLowerCase() === 'en' ? 'English' : 'Thai';
+    const targetCourse = getLanguageAdapter(req.headers['x-nihao-course'] || body.course || body.targetLang || 'zh');
+    const tProfile = targetCourse.aiProfile;
     const usage = { used: quota.used, limit: quota.limit, remaining: quota.remaining };
 
     // ---- Chinese Name Generator (3 Styles + Lucky Meaning) ----
@@ -1042,9 +1180,9 @@ async function handleApi(req, res, urlObj) {
       if (!audioData || audioData.length < 32) {
         return sendJson(res, 400, { ok: false, error: 'Missing or invalid audio payload' });
       }
-      const targetHz = String(body.targetHz || '').trim().slice(0, 200);
-      const targetPy = String(body.targetPy || '').trim().slice(0, 200);
-      const targetTh = String(body.targetTh || '').trim().slice(0, 200);
+      const targetHz = String(body.targetHz || body.targetScript || '').trim().slice(0, 200);
+      const targetPy = String(body.targetPy || body.targetReading || '').trim().slice(0, 200);
+      const targetTh = String(body.targetTh || body.targetMeaning || '').trim().slice(0, 200);
       const context = String(body.context || '').trim().slice(0, 240);
       const examMode = body.mode === 'exam';
 
@@ -1056,22 +1194,22 @@ async function handleApi(req, res, urlObj) {
               { inlineData: { mimeType, data: audioData } },
               {
                 text:
-                  `Listen carefully to this learner's Mandarin Chinese speech.\n` +
-                  `Target Chinese: "${targetHz || '(free speech)'}"\n` +
-                  `Target Pinyin: "${targetPy}"\n` +
+                  `Listen carefully to this learner's ${tProfile.languageName} speech.\n` +
+                  `Target Script: "${targetHz || '(free speech)'}"\n` +
+                  `Target Reading (${tProfile.readingName}): "${targetPy}"\n` +
                   `Target Meaning: "${targetTh}"\n` +
                   `Context: "${context || (examMode ? 'Speaking Exam' : 'Speaking Practice')}"\n` +
-                  `IMPORTANT: Grade semantically and naturally like a real native Mandarin teacher. ` +
-                  `If the learner uses a natural Mandarin synonym or polite phrasing that conveys the same meaning clearly, ACCEPT IT (passed=true, high semanticScore) instead of penalizing for not matching word-for-word. ` +
-                  `Listen to actual tones, rhythm, and pronunciation.`
+                  `IMPORTANT: Grade semantically and naturally like a real native ${tProfile.languageName} teacher. ` +
+                  `If the learner uses a natural synonym or polite phrasing that conveys the same meaning clearly, ACCEPT IT (passed=true, high semanticScore) instead of penalizing for not matching word-for-word. ` +
+                  `Focus on ${tProfile.pronunciationFocus}.`
               }
             ]
           }
         ],
         systemInstruction:
-          `You are a warm, perceptive native Mandarin Chinese speaking examiner & pronunciation coach for ${uiLang} learners. ` +
+          `You are a warm, perceptive native ${tProfile.languageName} speaking examiner & pronunciation coach for ${uiLang} learners. ` +
           `Listen directly to the audio and return JSON: ` +
-          `{heardHz, heardPy, passed (boolean, true if overallScore >= 70), overallScore (0-100), tonesScore (0-100), fluencyScore (0-100), naturalnessScore (0-100), semanticScore (0-100), naturalAlternative (a natural native way to say it in Chinese + Pinyin), toneFeedback (specific tone advice in ${uiLang}), tip (warm, actionable coaching in ${uiLang})}.`,
+          `{heardHz (transcribed ${tProfile.languageName} script), heardPy (${tProfile.readingName}), passed (boolean, true if overallScore >= 70), overallScore (0-100), tonesScore (0-100 pitch/stress/tone accuracy), fluencyScore (0-100), naturalnessScore (0-100), semanticScore (0-100), naturalAlternative (a natural native way to say it in ${tProfile.languageName} + ${tProfile.readingName}), toneFeedback (specific pronunciation/stress/pitch/tone advice in ${uiLang}), tip (warm, actionable coaching in ${uiLang})}.`,
         responseSchema: {
           type: Type.OBJECT,
           properties: {
@@ -1096,8 +1234,8 @@ async function handleApi(req, res, urlObj) {
     // ---- Zero-Setup Live AI Voice Call Endpoint (Multimodal Audio Turn + Dynamic Hints + Summary) ----
     if (p === '/api/ai/voice-call') {
       const callMode = String(body.mode || 'turn');
-      const roleTitle = String(body.roleTitle || 'ครูจีนใจดี').slice(0, 80);
-      const roleSystem = String(body.roleSystem || 'You are a warm Mandarin Chinese tutor for Thai beginners.').slice(0, 600);
+      const roleTitle = String(body.roleTitle || 'ครูใจดี').slice(0, 80);
+      const roleSystem = String(body.roleSystem || `You are a warm ${tProfile.languageName} tutor for ${uiLang} beginners.`).slice(0, 600);
       const noThaiMode = Boolean(body.noThaiMode);
       const history = Array.isArray(body.history)
         ? body.history.slice(-10).map((h) => ({
@@ -1109,10 +1247,10 @@ async function handleApi(req, res, urlObj) {
       if (callMode === 'summary') {
         const transcriptStr = history.map((h) => `${h.speaker}: ${h.text}`).join('\n') || '(short call)';
         const { data, model } = await generateStructuredJson({
-          contents: `Roleplay scenario: "${roleTitle}"\nCall transcript:\n${transcriptStr}\nSummarize the learner's speaking performance warmly in ${uiLang}.`,
+          contents: `Roleplay scenario: "${roleTitle}"\nCall transcript:\n${transcriptStr}\nSummarize the learner's ${tProfile.languageName} speaking performance warmly in ${uiLang}.`,
           systemInstruction:
-            `You are an encouraging Mandarin speaking coach for ${uiLang} learners. Return JSON: ` +
-            `{overallScore (0-100), fluencyScore (0-100), vocabScore (0-100), summary (${uiLang}), keyTakeaways (array of 2-3 useful Mandarin phrases {hz, py, th})}.`,
+            `You are an encouraging ${tProfile.languageName} speaking coach for ${uiLang} learners. Return JSON: ` +
+            `{overallScore (0-100), fluencyScore (0-100), vocabScore (0-100), summary (${uiLang}), keyTakeaways (array of 2-3 useful ${tProfile.languageName} phrases {hz, py, th})}.`,
           responseSchema: {
             type: Type.OBJECT,
             properties: {
@@ -1259,14 +1397,14 @@ async function handleApi(req, res, urlObj) {
               role: 'user',
               parts: [
                 { inlineData: img },
-                { text: `Target Chinese characters on this copybook sheet: "${expectedChars || 'detect written characters'}". Grade the learner's handwriting proportions, stroke balance, and center of gravity.` }
+                { text: `Target ${tProfile.languageName} writing targets on this copybook sheet: "${expectedChars || 'detect written characters/words'}". Grade the learner's handwriting proportions, stroke balance, and legibility.` }
               ]
             }
           ],
           systemInstruction:
-            `You are an encouraging Chinese calligraphy & handwriting teacher (硬笔书法老师) for ${uiLang} learners. ` +
-            `Analyze the handwritten Simplified Chinese characters in the grid image. ` +
-            `Assign overallGrade ("S", "A", "B", or "C"), overallScore (0-100), a warm ${uiLang} summary, and per-character feedback items with {char, score, balance, tip} in ${uiLang}.`,
+            `You are an encouraging ${tProfile.handwritingTeacherTitle} for ${uiLang} learners. ` +
+            `Analyze the handwritten ${tProfile.languageName} characters/words in the grid image. ` +
+            `Assign overallGrade ("S", "A", "B", or "C"), overallScore (0-100), a warm ${uiLang} summary, and per-item feedback items with {char, score, balance, tip} in ${uiLang}.`,
           responseSchema: {
             type: Type.OBJECT,
             properties: {
@@ -1296,8 +1434,8 @@ async function handleApi(req, res, urlObj) {
       if (mode === 'snap') {
         const ocrHint = await detectCloudVisionText(img.data);
         const snapPrompt = ocrHint
-          ? `Extract all useful Mandarin Chinese words/menu items/signs from this photo and teach the learner how to read and use them in real life.\nCloud Vision OCR detected text:\n${ocrHint.slice(0, 1200)}`
-          : 'Extract all useful Mandarin Chinese words/menu items/signs from this photo and teach the learner how to read and use them in real life.';
+          ? `Extract all useful ${tProfile.languageName} words/menu items/signs from this photo and teach the learner how to read and use them in real life.\nCloud Vision OCR detected text:\n${ocrHint.slice(0, 1200)}`
+          : `Extract all useful ${tProfile.languageName} words/menu items/signs from this photo and teach the learner how to read and use them in real life.`;
         const { data, model } = await generateStructuredJson({
           contents: [
             {
@@ -1309,10 +1447,10 @@ async function handleApi(req, res, urlObj) {
             }
           ],
           systemInstruction:
-            `You are a practical Mandarin Chinese travel & menu assistant for ${uiLang} learners. ` +
-            `Read Chinese signs, menus, labels, or objects in the photo. Return sceneTitle (${uiLang}), contextTip (${uiLang}), ` +
-            `items (up to 10 extracted Chinese words/dishes with {hz, py, th (${uiLang} meaning), note}), and ` +
-            `orderPhrases (2-3 natural spoken Chinese sentences the learner can say right now, e.g. ordering or asking, with {hz, py, th}).`,
+            `You are a practical ${tProfile.languageName} travel & menu assistant for ${uiLang} learners. ` +
+            `Read ${tProfile.languageName} signs, menus, labels, or objects in the photo. Return sceneTitle (${uiLang}), contextTip (${uiLang}), ` +
+            `items (up to 10 extracted ${tProfile.languageName} words/dishes with {hz (${tProfile.languageName} script), py (${tProfile.readingName}), th (${uiLang} meaning), note}), and ` +
+            `orderPhrases (2-3 natural spoken ${tProfile.languageName} sentences the learner can say right now, e.g. ordering or asking, with {hz, py, th}).`,
           responseSchema: {
             type: Type.OBJECT,
             properties: {
@@ -1391,11 +1529,50 @@ async function handleApi(req, res, urlObj) {
 
     if (p === '/api/ai/speak') {
       const mode = String(body.mode || 'roleplay');
+      if (mode === 'writing') {
+        const promptTask = String(body.prompt || body.topic || 'Everyday English writing').trim().slice(0, 240);
+        const userWriting = String(body.text || body.message || '').trim().slice(0, 1200);
+        if (!userWriting) {
+          return sendJson(res, 400, { ok: false, error: 'Missing written text' });
+        }
+        const { data, model } = await generateStructuredJson({
+          contents: `Writing prompt/context: "${promptTask}"\nLearner's ${tProfile.languageName} writing:\n"${userWriting}"`,
+          systemInstruction:
+            `You are an expert ${tProfile.languageName} Writing, Grammar & Phrase coach for ${uiLang} learners (${tProfile.levelRange}). ` +
+            `Evaluate the writing across Grammar, Vocabulary, and Natural Phrases. Return JSON: ` +
+            `{overallScore (0-100), grammarScore (0-100), vocabPhraseScore (0-100), correctedText (grammatically accurate ${tProfile.languageName}), naturalUpgrade (more idiomatic/native version using strong phrases), summary (${uiLang}), fixes (array of up to 4 {original, fixed, rule (${uiLang} grammar/vocab explanation)})}.`,
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              overallScore: { type: Type.INTEGER },
+              grammarScore: { type: Type.INTEGER },
+              vocabPhraseScore: { type: Type.INTEGER },
+              correctedText: { type: Type.STRING },
+              naturalUpgrade: { type: Type.STRING },
+              summary: { type: Type.STRING },
+              fixes: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    original: { type: Type.STRING },
+                    fixed: { type: Type.STRING },
+                    rule: { type: Type.STRING }
+                  },
+                  required: ['original', 'fixed', 'rule']
+                }
+              }
+            },
+            required: ['overallScore', 'grammarScore', 'vocabPhraseScore', 'correctedText', 'naturalUpgrade', 'summary', 'fixes']
+          }
+        });
+        return sendJson(res, 200, { ok: true, model, usage, report: data });
+      }
       if (mode === 'translate') {
         const thai = String(body.thai || body.text || '').trim().slice(0, 240);
         const { data, model } = await generateStructuredJson({
-          contents: `Translate this ${uiLang} intent to natural beginner Mandarin Chinese: "${thai}"`,
-          systemInstruction: `You are a Mandarin Chinese teacher for ${uiLang}-speaking beginners. Return JSON {hz, py, th (translation in ${uiLang}), note (explanation in ${uiLang})}.`,
+          contents: `Translate this ${uiLang} intent to natural beginner ${tProfile.languageName} (${tProfile.levelRange}): "${thai}"`,
+          systemInstruction: `You are a ${tProfile.languageName} teacher for ${uiLang}-speaking beginners. Return JSON {hz (${tProfile.languageName} script), py (${tProfile.readingName}), th (translation in ${uiLang}), note (explanation in ${uiLang})}.`,
           responseSchema: {
             type: Type.OBJECT,
             properties: { hz: { type: Type.STRING }, py: { type: Type.STRING }, th: { type: Type.STRING }, note: { type: Type.STRING } },
@@ -1407,8 +1584,8 @@ async function handleApi(req, res, urlObj) {
       if (mode === 'feedback') {
         const transcript = JSON.stringify(body.transcript || []).slice(0, 3000);
         const { data, model } = await generateStructuredJson({
-          contents: `Evaluate this learner Chinese conversation transcript: ${transcript}`,
-          systemInstruction: `Return JSON {fluency:0-100, accuracy:0-100, vocab:0-100, summary:${uiLang}, items:[{said, corrected, py, th, betterChoice, note}]}.`,
+          contents: `Evaluate this learner ${tProfile.languageName} conversation transcript: ${transcript}`,
+          systemInstruction: `Return JSON {fluency:0-100, accuracy:0-100, vocab:0-100, summary:${uiLang}, items:[{said, corrected (${tProfile.languageName}), py (${tProfile.readingName}), th (${uiLang}), betterChoice, note}]}.`,
           responseSchema: {
             type: Type.OBJECT,
             properties: {
@@ -1436,9 +1613,9 @@ async function handleApi(req, res, urlObj) {
         return sendJson(res, 200, { ok: true, model, usage, report: data });
       }
       const msg = String(body.message || '').trim().slice(0, 500);
-      const { data, model } = await generateStructuredJson({
+      const rpArgs = {
         contents: `Scenario: ${JSON.stringify(body.scenario || {}).slice(0, 600)}\nLearner said: "${msg}"`,
-        systemInstruction: `You are a Mandarin Chinese roleplay partner for ${uiLang} beginners. Stay in character, reply in 1-2 simple sentences, check completed goal indices, and provide a 3-level hint.`,
+        systemInstruction: `You are a ${tProfile.languageName} roleplay partner for ${uiLang} beginners (${tProfile.levelRange}). Stay in character, reply in 1-2 simple ${tProfile.languageName} sentences (in hz, with ${tProfile.readingName} in py and ${uiLang} translation in th), check completed goal indices, and provide a 3-level hint.`,
         responseSchema: {
           type: Type.OBJECT,
           properties: {
@@ -1453,15 +1630,19 @@ async function handleApi(req, res, urlObj) {
           },
           required: ['hz', 'py', 'th', 'correction', 'goalsCompleted', 'hint']
         }
-      });
+      };
+      if (body.stream) {
+        return await streamStructuredJsonSse(res, { ...rpArgs, usage, resultField: 'reply' });
+      }
+      const { data, model } = await generateStructuredJson(rpArgs);
       return sendJson(res, 200, { ok: true, model, usage, reply: data });
     }
 
     if (p === '/api/ai/story') {
       const topic = String(body.topic || 'ชานมไข่มุก').trim().slice(0, 120);
       const { data, model } = await generateStructuredJson({
-        contents: `Create a 4-sentence HSK 1-2 Chinese mini-story on "${topic}" with 3 comprehension questions in ${uiLang}.`,
-        systemInstruction: `Segment each sentence into tokens {hz, py, th} (${uiLang} meaning; empty py/th for punctuation).`,
+        contents: `Create a 4-sentence ${tProfile.levelRange} ${tProfile.languageName} mini-story on "${topic}" with 3 comprehension questions in ${uiLang}.`,
+        systemInstruction: `Segment each sentence into tokens {hz (${tProfile.languageName} token), py (${tProfile.readingName}), th (${uiLang} meaning; empty py/th for punctuation)}.`,
         responseSchema: {
           type: Type.OBJECT,
           properties: {
@@ -1537,9 +1718,13 @@ async function handleApi(req, res, urlObj) {
 
     // Default /api/ai/tutor
     const msg = String(body.message || body.sentence || '').trim().slice(0, 500);
-    const { data, model } = await generateStructuredJson({
-      contents: `Learner message: "${msg}"`,
-      systemInstruction: `Warm Mandarin Chinese tutor for ${uiLang}-speaking beginners. Reply in 1-2 short Simplified Chinese sentences with tone-marked Pinyin, ${uiLang} translation (in field th), ${uiLang} tip, and gentle ${uiLang} correction.`,
+    const historyArr = Array.isArray(body.history)
+      ? body.history.slice(-8).map((h) => `${h?.role === 'model' ? 'Tutor' : 'Learner'}: ${String(h?.text || '').slice(0, 300)}`).join('\n')
+      : '';
+    const scenarioNote = body.scenario ? `\nScenario context: ${String(body.scenario).slice(0, 80)}` : '';
+    const tutorArgs = {
+      contents: `${historyArr ? `Recent conversation:\n${historyArr}\n` : ''}Learner message: "${msg}"${scenarioNote}`,
+      systemInstruction: `Warm ${tProfile.languageName} tutor for ${uiLang}-speaking beginners (${tProfile.levelRange}). Reply in 1-2 short ${tProfile.languageName} sentences (field hz) with ${tProfile.readingName} (field py), ${uiLang} translation (field th), ${uiLang} tip, and gentle ${uiLang} correction.`,
       responseSchema: {
         type: Type.OBJECT,
         properties: {
@@ -1548,7 +1733,11 @@ async function handleApi(req, res, urlObj) {
         },
         required: ['hz', 'py', 'th', 'tip', 'correction']
       }
-    });
+    };
+    if (body.stream) {
+      return await streamStructuredJsonSse(res, { ...tutorArgs, usage, resultField: 'reply' });
+    }
+    const { data, model } = await generateStructuredJson(tutorArgs);
     return sendJson(res, 200, { ok: true, model, usage, reply: data });
   }
 
