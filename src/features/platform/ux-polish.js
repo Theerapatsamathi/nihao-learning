@@ -46,35 +46,48 @@ const POLISH_CSS = `
     100% { opacity: 1; transform: translateY(0) scale(1); }
   }
   .ss-card, .gr-card, .card-panel {
-    animation: nihaoGamePop 340ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
     transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
                 box-shadow 220ms ease,
                 border-color 220ms ease;
+  }
+  .is-entering {
+    animation: nihaoGamePop 340ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
   }
   .ss-scenario-card:hover, .gr-card-click:hover, .cf-add-item:hover, .cf-open-card:hover {
     transform: translateY(-5px) scale(1.015);
     box-shadow: 0 14px 32px rgba(16, 185, 129, 0.22), 0 0 0 2px rgba(16, 185, 129, 0.35);
   }
 
-  /* Ambient Floating Game Sparks */
+  /* Ambient Floating Game Sparks (Compositor-Only, Zero Repaint) */
   .nihao-ambient-layer {
     position: fixed;
     inset: 0;
     pointer-events: none;
     z-index: 40;
     overflow: hidden;
+    contain: strict;
   }
   @keyframes nihaoDrift {
-    0% { transform: translateY(105vh) translateX(0) scale(0.7); opacity: 0; }
-    15% { opacity: 0.75; }
-    85% { opacity: 0.65; }
-    100% { transform: translateY(-10vh) translateX(34px) scale(1.25); opacity: 0; }
+    0% { transform: translate3d(0, 105vh, 0) scale(0.75); opacity: 0; }
+    15% { opacity: 0.65; }
+    85% { opacity: 0.55; }
+    100% { transform: translate3d(28px, -10vh, 0) scale(1.15); opacity: 0; }
   }
   .nihao-spark {
     position: absolute;
     border-radius: 999px;
+    will-change: transform, opacity;
     animation: nihaoDrift linear infinite;
-    box-shadow: 0 0 12px currentColor;
+  }
+  body.nihao-is-scrolling .nihao-spark,
+  body.nihao-tab-hidden .nihao-spark,
+  body.nihao-tab-hidden .nihao-fab-ai,
+  body.nihao-tab-hidden .nihao-panda-coach {
+    animation-play-state: paused !important;
+  }
+  /* Prevent double Panda overlap when core #panda-stage is visible */
+  body:has(#panda-stage:not([hidden]):not(.panda-hidden)) .nihao-panda-coach {
+    bottom: 128px;
   }
 
   /* Floating RPG +XP Popup */
@@ -113,13 +126,13 @@ const POLISH_CSS = `
     border: 2.5px solid #fbbf24;
     pointer-events: none;
     z-index: 9997;
-    animation: nihaoTapRing 420ms ease-out forwards;
+    animation: nihaoTapRing 260ms ease-out forwards;
   }
 
   /* Floating AI Studio FAB */
   @keyframes nihaoPulseGlow {
-    0%, 100% { box-shadow: 0 10px 28px rgba(5, 150, 105, 0.42); }
-    50% { box-shadow: 0 10px 36px rgba(251, 191, 36, 0.58); }
+    0%, 100% { opacity: .78; transform: scale(1); }
+    50% { opacity: 1; transform: scale(1.015); }
   }
   .nihao-fab-ai {
     position: fixed;
@@ -142,6 +155,11 @@ const POLISH_CSS = `
   }
   .nihao-fab-ai:hover { transform: translateY(-3px) scale(1.06); }
   .nihao-fab-ai:active { transform: scale(0.93); }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+  }
+  body.nihao-game-active .nihao-ambient-layer,
+  body.nihao-game-active .nihao-tap-ring { display: none !important; }
 
   /* Bobbing RPG Companion Panda */
   @keyframes nihaoPandaBob {
@@ -273,26 +291,44 @@ export function initUxPolish(core) {
     document.head.appendChild(style);
   }
 
-  // Ambient floating game particles
+  // Ambient floating game particles (lightweight compositor-only count)
   if (!document.getElementById('nihao-ambient-layer')) {
     const layer = document.createElement('div');
     layer.id = 'nihao-ambient-layer';
     layer.className = 'nihao-ambient-layer';
-    const colors = ['rgba(16,185,129,0.35)', 'rgba(251,191,36,0.35)', 'rgba(56,189,248,0.28)'];
-    for (let i = 0; i < 14; i++) {
+    const colors = ['rgba(16,185,129,0.32)', 'rgba(251,191,36,0.32)', 'rgba(56,189,248,0.26)'];
+    for (let i = 0; i < 8; i++) {
       const s = document.createElement('div');
       s.className = 'nihao-spark';
-      const sz = 5 + (i % 4) * 3;
-      s.style.cssText = `left:${(i * 7.3) % 96}%;width:${sz}px;height:${sz}px;background:${colors[i % 3]};animation-duration:${10 + (i % 6) * 2.5}s;animation-delay:${-(i * 1.3)}s;`;
+      const sz = 5 + (i % 3) * 2.5;
+      s.style.cssText = `left:${(i * 12.1 + 4) % 95}%;width:${sz}px;height:${sz}px;background:${colors[i % 3]};animation-duration:${13 + (i % 5) * 3}s;animation-delay:${-(i * 1.9)}s;`;
       layer.appendChild(s);
     }
     document.body.appendChild(layer);
+  }
+
+  // Pause ambient GPU animations during active scrolling or background tabs for 120fps scrolling
+  if (!window._nihaoScrollPauseBound) {
+    window._nihaoScrollPauseBound = true;
+    let scrollIdleTimer = null;
+    const mainScroller = document.querySelector('.main-content') || window;
+    mainScroller.addEventListener('scroll', () => {
+      document.body.classList.add('nihao-is-scrolling');
+      if (scrollIdleTimer) clearTimeout(scrollIdleTimer);
+      scrollIdleTimer = setTimeout(() => {
+        document.body.classList.remove('nihao-is-scrolling');
+      }, 160);
+    }, { passive: true });
+    document.addEventListener('visibilitychange', () => {
+      document.body.classList.toggle('nihao-tab-hidden', document.visibilityState !== 'visible');
+    });
   }
 
   // Cursor tap sparkle burst on button clicks
   if (!window._nihaoTapSparkBound) {
     window._nihaoTapSparkBound = true;
     document.addEventListener('pointerdown', (e) => {
+      if (document.body.classList.contains('nihao-game-active')) return;
       if (!e.target?.closest?.('button, .ss-card, .gr-card')) return;
       const ring = document.createElement('div');
       ring.className = 'nihao-tap-ring';

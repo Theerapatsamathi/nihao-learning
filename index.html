@@ -120,8 +120,8 @@
               </button>
               <button type="button" class="nav-link" data-tab="chart" role="tab" aria-selected="false">
                 <span class="nav-icon icon-purple"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg></span>
-                <span class="nav-label-text">ตารางพินอินเต็ม</span>
-                <span class="nav-badge muted-badge">405</span>
+                <span class="nav-label-text">ตารางพินอิน & สอบพูด</span>
+                <span class="nav-badge">MIC</span>
               </button>
               <button type="button" class="nav-link" data-tab="combiner" role="tab" aria-selected="false">
                 <span class="nav-icon icon-teal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
@@ -147,8 +147,8 @@
               </button>
               <button type="button" class="nav-link" data-tab="mock" role="tab" aria-selected="false">
                 <span class="nav-icon icon-red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
-                <span class="nav-label-text">สอบจำลอง HSK 1</span>
-                <span class="nav-badge muted-badge">200</span>
+                <span class="nav-label-text">ศูนย์สอบ HSK 1–3 & HSKK</span>
+                <span class="nav-badge">HSK</span>
               </button>
             </div>
           </details>
@@ -271,18 +271,21 @@
             <div class="rules-grid" id="tone-rules-grid"></div>
           </section>
 
-          <!-- TAB 4: Complete Mandarin Pinyin Chart (405 Syllables) -->
+          <!-- TAB 4: Complete Mandarin Pinyin Chart (405 Syllables + 3-Axis Pronunciation Exam) -->
           <section class="tab-panel" id="tab-chart">
             <div class="page-head">
               <div>
-                <h1 class="page-title">ตารางพินอินเต็ม 405 พยางค์</h1>
-                <p class="page-desc">ครบทุกพยางค์ที่ใช้จริงในภาษาจีนกลาง กดช่องไหนก็ได้เพื่อฟังทั้ง 4 วรรณยุกต์</p>
+                <h1 class="page-title">ตารางพินอินเต็ม 405 พยางค์ & ห้องสอบออกเสียง</h1>
+                <p class="page-desc">ซ้อมออกเสียงครบทุกพยางค์และทำข้อสอบไมโครโฟน 10 ข้อ แยกวินิจฉัย พยัญชนะต้น · สระ · วรรณยุกต์ ทันที</p>
               </div>
             </div>
+
+            <div class="card-panel py-pron-lab" id="pinyin-pron-lab"></div>
 
             <div class="chart-toolbar">
               <div class="finals-filter" id="chart-filter" style="margin:0"></div>
               <div class="chart-legend">
+                <span class="legend-item"><i class="swatch swatch-mastered"></i> สอบออกเสียงผ่านแล้ว</span>
                 <span class="legend-item"><i class="swatch swatch-udot"></i> ตัดจุด ü</span>
                 <span class="legend-item"><i class="swatch swatch-apical"></i> สระ i ออกเสียง "อือ"</span>
               </div>
@@ -482,12 +485,12 @@
             <div id="tutor-content"></div>
           </section>
 
-          <!-- TAB: Full HSK 1 Mock Exam (200 Points / 15 Mins) -->
+          <!-- TAB: Full HSK 1-3 + HSKK Speaking Mock Exam & Street Ear -->
           <section class="tab-panel" id="tab-mock">
             <div class="page-head">
               <div>
-                <h1 class="page-title">สนามสอบจำลอง HSK 1 เต็มรูปแบบ</h1>
-                <p class="page-desc">พาร์ตการฟัง 10 ข้อ (100 คะแนน) + พาร์ตการอ่าน/ไวยากรณ์ 10 ข้อ (100 คะแนน) · จับเวลา 15 นาที · เกณฑ์ผ่าน 120/200</p>
+                <h1 class="page-title">ศูนย์สอบจำลอง HSK 1–3 · สอบพูด HSKK · ด่านฟังโลกจริง</h1>
+                <p class="page-desc">วัดระดับครบทั้งข้อสอบ HSK 1–3 จับเวลาจริง, สอบพูดอัดเสียง HSKK ตรวจด้วย AI และซ้อมหูฟังเสียงร้านค้า/รถไฟใต้ดินความเร็วคนจีนจริง</p>
               </div>
             </div>
             <div id="mock-content"></div>

@@ -101,7 +101,7 @@ export function mulberry32(seed) {
   };
 }
 
-export function buildSeededDuelQuestions(topic = 'vocab', seed = 12345, count = 10, customQuestions = null) {
+export function buildSeededDuelQuestions(topic = 'vocab', seed = 12345, count = 10, customQuestions = null, bankOverride = null) {
   const rng = mulberry32(seed);
   if (Array.isArray(customQuestions) && customQuestions.length >= 4) {
     return customQuestions.slice(0, count).map(item => ({
@@ -113,7 +113,7 @@ export function buildSeededDuelQuestions(topic = 'vocab', seed = 12345, count = 
       opts: [...(item.opts || [])].sort(() => rng() - 0.5)
     }));
   }
-  const bank = DUEL_BANK[topic] || DUEL_BANK.vocab;
+  const bank = bankOverride?.[topic] || bankOverride?.vocab || DUEL_BANK[topic] || DUEL_BANK.vocab;
   const shuffled = [...bank].sort(() => rng() - 0.5).slice(0, Math.min(count, bank.length));
   return shuffled.map(item => ({
     q: item.q,

@@ -1,6 +1,9 @@
 /**
- * Pure cloud progress merging utilities with per-item timestamp resolution.
+ * Pure cloud progress merging utilities with per-item timestamp resolution
+ * and multi-course (`courses.zh`, `courses.en`, `courses.ja`) isolated state merging.
  */
+
+import { SUPPORTED_COURSES, normalizeCourseId } from '../core/lexeme.js';
 
 export function mergeTimestampedMap(localMap, cloudMap, fallbackScore) {
   const out = {};
@@ -36,110 +39,31 @@ export function mergeMaxNumMap(localMap, cloudMap) {
   return out;
 }
 
-export function mergeCloudProgressData(localP, cloudP) {
-  if (!cloudP || typeof cloudP !== 'object') return localP;
-  const merged = { ...localP, ...cloudP };
-  const uniqArr = (a, b) => [...new Set([...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])])];
+const uniqArr = (a, b) => [...new Set([...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])])];
 
-  merged.initials = uniqArr(localP.initials, cloudP.initials);
-  merged.finals = uniqArr(localP.finals, cloudP.finals);
-  merged.writing = uniqArr(localP.writing, cloudP.writing);
-  merged.vocabStarred = uniqArr(localP.vocabStarred, cloudP.vocabStarred);
-  merged.ownedItems = uniqArr(localP.ownedItems, cloudP.ownedItems);
-  merged.frozenDays = uniqArr(localP.frozenDays, cloudP.frozenDays);
-  merged.streakFreezes = Math.max(localP.streakFreezes || 0, cloudP.streakFreezes || 0);
+function mergeCourseParityProgress(local = {}, cloud = {}) {
+  const out = { ...local, ...cloud };
+  out.day = Math.max(Number(local.day) || 1, Number(cloud.day) || 1);
+  const attempts = [...(Array.isArray(local.attempts) ? local.attempts : []), ...(Array.isArray(cloud.attempts) ? cloud.attempts : [])];
+  const seen = new Map();
+  attempts.forEach((item, index) => {
+    if (!item || typeof item !== 'object') return;
+    const key = item.id || `${item.itemId || item.skill || 'attempt'}-${item.createdAt || index}`;
+    seen.set(key, item);
+  });
+  out.attempts = Array.from(seen.values()).slice(-120);
+  const a = local.lastMastery || {};
+  const b = cloud.lastMastery || {};
+  out.lastMastery = (Number(b.completedAt) || 0) >= (Number(a.completedAt) || 0) ? { ...a, ...b } : { ...b, ...a };
+  return out;
+}
 
-  // Keep earliest learned date per vocab ID
-  const learnedOut = { ...(localP.vocabLearned || {}) };
-  for (const [k, v] of Object.entries(cloudP.vocabLearned || {})) {
-    if (!learnedOut[k] || (v && v < learnedOut[k])) learnedOut[k] = v;
-  }
-  merged.vocabLearned = learnedOut;
-
-  // Pick newer SRS record per word based on updatedAt (fallback to review count)
-  merged.vocabSrs = mergeTimestampedMap(
-    localP.vocabSrs,
-    cloudP.vocabSrs,
-    (x) => (Number(x.reviews || 0) * 10) + Number(x.step || 0)
-  );
-  merged.srs = mergeTimestampedMap(
-    localP.srs,
-    cloudP.srs,
-    (x) => (Number(x.reps || 0) * 10) + Number(x.interval || 0)
-  );
-
-  merged.vocabNotes = { ...(localP.vocabNotes || {}) };
-  for (const [k, v] of Object.entries(cloudP.vocabNotes || {})) {
-    if (!merged.vocabNotes[k] || (v && String(v).trim().length > String(merged.vocabNotes[k]).trim().length)) {
-      merged.vocabNotes[k] = v;
-    }
-  }
-
-  // Merge completed day lesson blocks (dayChecks: { [day]: [blockIds] })
-  const mergedDayChecks = { ...(localP.dayChecks || {}) };
-  for (const [day, arr] of Object.entries(cloudP.dayChecks || {})) {
-    const localArr = Array.isArray(mergedDayChecks[day]) ? mergedDayChecks[day] : [];
-    const cloudArr = Array.isArray(arr) ? arr : [];
-    mergedDayChecks[day] = uniqArr(localArr, cloudArr);
-  }
-  merged.dayChecks = mergedDayChecks;
-
-  // Mistakes & Vocab Mistakes deduplication by item ID
-  const mergeMistakes = (listA, listB) => {
-    const map = new Map();
-    for (const m of (Array.isArray(listA) ? listA : [])) {
-      if (m?.id) map.set(m.id, { ...m });
-    }
-    for (const m of (Array.isArray(listB) ? listB : [])) {
-      if (m?.id) {
-        const prev = map.get(m.id);
-        if (prev) {
-          prev.misses = Math.max(prev.misses || 1, m.misses || 1);
-        } else {
-          map.set(m.id, { ...m });
-        }
-      }
-    }
-    return Array.from(map.values()).slice(-40);
-  };
-  merged.mistakes = mergeMistakes(localP.mistakes, cloudP.mistakes);
-  merged.vocabMistakes = mergeMistakes(localP.vocabMistakes, cloudP.vocabMistakes);
-
-  merged.spentCoins = Math.max(localP.spentCoins || 0, cloudP.spentCoins || 0);
-  merged.vocabGoal = Math.max(localP.vocabGoal || 100, cloudP.vocabGoal || 100);
-  merged.vocabMilestones = { ...(localP.vocabMilestones || {}), ...(cloudP.vocabMilestones || {}) };
-  merged.equipped = { ...(localP.equipped || {}), ...(cloudP.equipped || {}) };
-
-  // Daily quest state: keep highest counts if same day
-  if (localP.daily && cloudP.daily && localP.daily.date === cloudP.daily.date) {
-    merged.daily = {
-      date: localP.daily.date,
-      drills: Math.max(localP.daily.drills || 0, cloudP.daily.drills || 0),
-      writes: Math.max(localP.daily.writes || 0, cloudP.daily.writes || 0),
-      srs: Math.max(localP.daily.srs || 0, cloudP.daily.srs || 0),
-      claimed: uniqArr(localP.daily.claimed, cloudP.daily.claimed)
-    };
-  } else {
-    merged.daily = cloudP.daily || localP.daily || null;
-  }
-
-  merged.dayScores = mergeMaxNumMap(localP.dayScores, cloudP.dayScores);
-  merged.activity = mergeMaxNumMap(localP.activity, cloudP.activity);
-  merged.bonusXp = Math.max(localP.bonusXp || 0, cloudP.bonusXp || 0);
-  merged.drillCorrect = Math.max(localP.drillCorrect || 0, cloudP.drillCorrect || 0);
-  merged.bestQuiz = Math.max(localP.bestQuiz || 0, cloudP.bestQuiz || 0) || null;
-  merged.speedBest = Math.max(localP.speedBest || 0, cloudP.speedBest || 0);
-  merged.rainBest = Math.max(localP.rainBest || 0, cloudP.rainBest || 0);
-  merged.vocabMatchBest = Math.max(localP.vocabMatchBest || 0, cloudP.vocabMatchBest || 0);
-  merged.vocabRainBest = Math.max(localP.vocabRainBest || 0, cloudP.vocabRainBest || 0);
-  merged.vocabQuizCount = Math.max(localP.vocabQuizCount || 0, cloudP.vocabQuizCount || 0);
-
-  // Feature plugin namespaces: newest namespace object wins (by updatedAt), with deep merge for month1 mastery
-  merged.ext = mergeTimestampedMap(localP.ext || {}, cloudP.ext || {}, () => 0);
-  if (localP.ext?.month1 || cloudP.ext?.month1) {
-    const mLocal = localP.ext?.month1 || {};
-    const mCloud = cloudP.ext?.month1 || {};
-    const mergedM1 = { ...(merged.ext.month1 || {}) };
+function mergeExtObject(localExt = {}, cloudExt = {}) {
+  const mergedExt = mergeTimestampedMap(localExt, cloudExt, () => 0);
+  if (localExt?.month1 || cloudExt?.month1) {
+    const mLocal = localExt?.month1 || {};
+    const mCloud = cloudExt?.month1 || {};
+    const mergedM1 = { ...(mergedExt.month1 || {}) };
     mergedM1.doneDays = uniqArr(mLocal.doneDays, mCloud.doneDays);
     mergedM1.tonePairsDone = uniqArr(mLocal.tonePairsDone, mCloud.tonePairsDone);
     mergedM1.mnemonicsDone = uniqArr(mLocal.mnemonicsDone, mCloud.mnemonicsDone);
@@ -219,7 +143,174 @@ export function mergeCloudProgressData(localP, cloudP) {
       }
       mergedM1.realWorld = rw;
     }
-    merged.ext.month1 = mergedM1;
+    if (mLocal.courseProgress || mCloud.courseProgress) {
+      const parity = {};
+      for (const cid of new Set([...Object.keys(mLocal.courseProgress || {}), ...Object.keys(mCloud.courseProgress || {})])) {
+        parity[cid] = mergeCourseParityProgress(mLocal.courseProgress?.[cid] || {}, mCloud.courseProgress?.[cid] || {});
+      }
+      mergedM1.courseProgress = parity;
+    }
+    mergedExt.month1 = mergedM1;
+  }
+  if (localExt?.['lesson-path'] || cloudExt?.['lesson-path']) {
+    const lpL = localExt?.['lesson-path'] || {};
+    const lpC = cloudExt?.['lesson-path'] || {};
+    const newerLp = (Number(lpC.updatedAt) || 0) >= (Number(lpL.updatedAt) || 0) ? lpC : lpL;
+    const lessonStars = {};
+    for (const k of new Set([...Object.keys(lpL.lessonStars || {}), ...Object.keys(lpC.lessonStars || {})])) {
+      lessonStars[k] = Math.max(Number(lpL.lessonStars?.[k]) || 0, Number(lpC.lessonStars?.[k]) || 0);
+    }
+    const checkpoints = {};
+    for (const k of new Set([...Object.keys(lpL.checkpoints || {}), ...Object.keys(lpC.checkpoints || {})])) {
+      const ca = lpL.checkpoints?.[k] || {};
+      const cb = lpC.checkpoints?.[k] || {};
+      checkpoints[k] = {
+        passed: Boolean(ca.passed || cb.passed),
+        pct: Math.max(Number(ca.pct) || 0, Number(cb.pct) || 0)
+      };
+    }
+    mergedExt['lesson-path'] = {
+      ...lpL,
+      ...lpC,
+      ...newerLp,
+      unlockedUpTo: Math.max(Number(lpL.unlockedUpTo) || 0, Number(lpC.unlockedUpTo) || 0),
+      lessonStars,
+      checkpoints
+    };
+  }
+  if (localExt?.['start-level'] || cloudExt?.['start-level']) {
+    const slL = localExt?.['start-level'] || {};
+    const slC = cloudExt?.['start-level'] || {};
+    const newerSl = (Number(slC.updatedAt) || 0) >= (Number(slL.updatedAt) || 0) ? slC : slL;
+    const combinedHistory = [...(Array.isArray(slL.history) ? slL.history : []), ...(Array.isArray(slC.history) ? slC.history : [])]
+      .slice(-10);
+    mergedExt['start-level'] = {
+      ...slL,
+      ...slC,
+      ...newerSl,
+      history: combinedHistory
+    };
+  }
+  return mergedExt;
+}
+
+/**
+ * Merges two per-course progress records (`zh`, `en`, or `ja`).
+ */
+export function mergeCourseProgressData(localC = {}, cloudC = {}) {
+  const merged = { ...localC, ...cloudC };
+  merged.initials = uniqArr(localC.initials, cloudC.initials);
+  merged.finals = uniqArr(localC.finals, cloudC.finals);
+  merged.writing = uniqArr(localC.writing, cloudC.writing);
+  merged.vocabStarred = uniqArr(localC.vocabStarred, cloudC.vocabStarred);
+
+  const learnedOut = { ...(localC.vocabLearned || {}) };
+  for (const [k, v] of Object.entries(cloudC.vocabLearned || {})) {
+    if (!learnedOut[k] || (v && v < learnedOut[k])) learnedOut[k] = v;
+  }
+  merged.vocabLearned = learnedOut;
+
+  merged.vocabSrs = mergeTimestampedMap(
+    localC.vocabSrs,
+    cloudC.vocabSrs,
+    (x) => (Number(x.reviews || 0) * 10) + Number(x.step || 0)
+  );
+  merged.srs = mergeTimestampedMap(
+    localC.srs,
+    cloudC.srs,
+    (x) => (Number(x.reps || 0) * 10) + Number(x.interval || 0)
+  );
+
+  merged.vocabNotes = { ...(localC.vocabNotes || {}) };
+  for (const [k, v] of Object.entries(cloudC.vocabNotes || {})) {
+    if (!merged.vocabNotes[k] || (v && String(v).trim().length > String(merged.vocabNotes[k]).trim().length)) {
+      merged.vocabNotes[k] = v;
+    }
+  }
+
+  const mergedDayChecks = { ...(localC.dayChecks || {}) };
+  for (const [day, arr] of Object.entries(cloudC.dayChecks || {})) {
+    const localArr = Array.isArray(mergedDayChecks[day]) ? mergedDayChecks[day] : [];
+    const cloudArr = Array.isArray(arr) ? arr : [];
+    mergedDayChecks[day] = uniqArr(localArr, cloudArr);
+  }
+  merged.dayChecks = mergedDayChecks;
+
+  const mergeMistakes = (listA, listB) => {
+    const map = new Map();
+    for (const m of (Array.isArray(listA) ? listA : [])) {
+      if (m?.id) map.set(m.id, { ...m });
+    }
+    for (const m of (Array.isArray(listB) ? listB : [])) {
+      if (m?.id) {
+        const prev = map.get(m.id);
+        if (prev) {
+          prev.misses = Math.max(prev.misses || 1, m.misses || 1);
+        } else {
+          map.set(m.id, { ...m });
+        }
+      }
+    }
+    return Array.from(map.values()).slice(-40);
+  };
+  merged.mistakes = mergeMistakes(localC.mistakes, cloudC.mistakes);
+  merged.vocabMistakes = mergeMistakes(localC.vocabMistakes, cloudC.vocabMistakes);
+
+  merged.vocabGoal = Math.max(localC.vocabGoal || 100, cloudC.vocabGoal || 100);
+  merged.vocabMilestones = { ...(localC.vocabMilestones || {}), ...(cloudC.vocabMilestones || {}) };
+  merged.dayScores = mergeMaxNumMap(localC.dayScores, cloudC.dayScores);
+  merged.bonusXp = Math.max(localC.bonusXp || 0, cloudC.bonusXp || 0);
+  merged.drillCorrect = Math.max(localC.drillCorrect || 0, cloudC.drillCorrect || 0);
+  merged.bestQuiz = Math.max(localC.bestQuiz || 0, cloudC.bestQuiz || 0) || null;
+  merged.speedBest = Math.max(localC.speedBest || 0, cloudC.speedBest || 0);
+  merged.rainBest = Math.max(localC.rainBest || 0, cloudC.rainBest || 0);
+  merged.vocabMatchBest = Math.max(localC.vocabMatchBest || 0, cloudC.vocabMatchBest || 0);
+  merged.vocabRainBest = Math.max(localC.vocabRainBest || 0, cloudC.vocabRainBest || 0);
+  merged.vocabQuizCount = Math.max(localC.vocabQuizCount || 0, cloudC.vocabQuizCount || 0);
+  merged.ext = mergeExtObject(localC.ext || {}, cloudC.ext || {});
+  return merged;
+}
+
+export function mergeCloudProgressData(localP, cloudP) {
+  if (!cloudP || typeof cloudP !== 'object') return localP;
+  const merged = mergeCourseProgressData(localP || {}, cloudP);
+
+  merged.ownedItems = uniqArr(localP?.ownedItems, cloudP.ownedItems);
+  merged.frozenDays = uniqArr(localP?.frozenDays, cloudP.frozenDays);
+  merged.streakFreezes = Math.max(localP?.streakFreezes || 0, cloudP.streakFreezes || 0);
+  merged.spentCoins = Math.max(localP?.spentCoins || 0, cloudP.spentCoins || 0);
+  merged.equipped = { ...(localP?.equipped || {}), ...(cloudP.equipped || {}) };
+  merged.activity = mergeMaxNumMap(localP?.activity, cloudP.activity);
+
+  if (localP?.daily && cloudP.daily && localP.daily.date === cloudP.daily.date) {
+    merged.daily = {
+      date: localP.daily.date,
+      drills: Math.max(localP.daily.drills || 0, cloudP.daily.drills || 0),
+      writes: Math.max(localP.daily.writes || 0, cloudP.daily.writes || 0),
+      srs: Math.max(localP.daily.srs || 0, cloudP.daily.srs || 0),
+      claimed: uniqArr(localP.daily.claimed, cloudP.daily.claimed)
+    };
+  } else {
+    merged.daily = cloudP.daily || localP?.daily || null;
+  }
+
+  // Merge multi-course slots (`zh`, `en`, `ja`) independently without cross-contaminating FSRS decks
+  if (localP?.activeCourse || cloudP.activeCourse) {
+    merged.activeCourse = normalizeCourseId(localP?.activeCourse || cloudP.activeCourse);
+  }
+  if (localP?.courses || cloudP.courses) {
+    const localCourses = localP?.courses || {};
+    const cloudCourses = cloudP.courses || {};
+    merged.courses = {};
+    for (const cid of SUPPORTED_COURSES) {
+      if (cid === 'zh') {
+        const lZh = localCourses.zh ? mergeCourseProgressData(localP, localCourses.zh) : localP;
+        const cZh = cloudCourses.zh ? mergeCourseProgressData(cloudP, cloudCourses.zh) : cloudP;
+        merged.courses.zh = mergeCourseProgressData(lZh, cZh);
+      } else if (localCourses[cid] || cloudCourses[cid]) {
+        merged.courses[cid] = mergeCourseProgressData(localCourses[cid] || {}, cloudCourses[cid] || {});
+      }
+    }
   }
 
   return merged;

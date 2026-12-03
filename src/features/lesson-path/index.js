@@ -5,12 +5,32 @@
 import './style.css';
 import { UNITS, GOALS } from './curriculum-data.js';
 import { isUnitUnlocked, getNextRecommendation, GOAL_UNIT_PRIORITY } from './logic.js';
-import { runLessonView } from './lesson-engine.js';
+import { runLessonView, resolveNextLessonStep } from './lesson-engine.js';
 import { renderDictationView } from './dictation.js';
 import { renderGrammarView } from './grammar-view.js';
 import { renderPlacementView, openGoalModal } from './placement.js';
+import { syncAutoAdvanceForCourse } from '../month1/start-level.js';
 
 const core = window.NihaoCore;
+
+function resolvePathData(coreRef) {
+  const course = coreRef?.activeCourse || 'zh';
+  if (course !== 'zh') {
+    const pack = coreRef?.getActiveCourseData?.(course) || {};
+    const packUnits = Array.isArray(pack.units) && pack.units.length ? pack.units : UNITS;
+    const rawGoals = Array.isArray(pack.raw?.goals) && pack.raw.goals.length ? pack.raw.goals : null;
+    const packGoals = rawGoals
+      ? rawGoals.map((g, i) => ({
+          id: g.id || `goal-${i}`,
+          emoji: g.emoji || (i === 0 ? '🗣️' : i === 1 ? '💼' : '🎓'),
+          label: g.label || g.title || g.id,
+          desc: g.desc || `${g.minutes || 15} นาที/วัน`
+        }))
+      : GOALS;
+    return { units: packUnits, goals: packGoals };
+  }
+  return { units: UNITS, goals: GOALS };
+}
 
 if (core) {
   let activeSubTab = 'tree'; // tree | dictation | grammar | placement
@@ -18,22 +38,49 @@ if (core) {
   let onboardingPrompted = false;
 
   const getProgress = () => core.getExt('lesson-path') || {};
+  core.on('start-level:lesson', ({ index }) => {
+    const units = resolvePathData(core).units;
+    const safeIdx = Math.max(0, Math.min(units.length - 1, Number(index) || 0));
+    const cur = getProgress();
+    const prevUnlocked = Number(cur.unlockedUpTo || 0);
+    if (safeIdx > prevUnlocked || cur.activeStartUnitIdx !== safeIdx) {
+      core.setExt(
+        'lesson-path',
+        {
+          unlockedUpTo: Math.max(prevUnlocked, safeIdx),
+          activeStartUnitIdx: safeIdx
+        },
+        { save: false, reason: 'lp-start-lesson-open' }
+      );
+    }
+    const lessons = units.slice(safeIdx).flatMap((unit) => unit.lessons.map((lesson) => ({ unit, lesson })));
+    const stars = getProgress().lessonStars || {};
+    activeRunner = lessons.find(({ lesson }) => !stars[lesson.id]) || lessons[0];
+    onboardingPrompted = true;
+    core.switchTab('lesson-path');
+  });
 
   const renderTree = (container, rerenderAll) => {
+    const { units: activeUnits, goals: activeGoals } = resolvePathData(core);
     const progress = getProgress();
     const profile = progress.profile || null;
-    const goalId = profile?.goal || 'hsk';
-    const goalMeta = GOALS.find(g => g.id === goalId) || GOALS[2];
+    const goalId = profile?.goal || activeGoals[0]?.id || 'hsk';
+    const goalMeta = activeGoals.find(g => g.id === goalId) || activeGoals[0] || GOALS[2];
     const lessonStars = progress.lessonStars || {};
     const checkpoints = progress.checkpoints || {};
-    const rec = getNextRecommendation(UNITS, progress, goalId);
-    const recUnit = UNITS.find(u => u.id === rec.unitId) || UNITS[0];
+    const startIdx = Number.isInteger(progress.activeStartUnitIdx) ? Math.max(0, Math.min(activeUnits.length - 1, progress.activeStartUnitIdx)) : null;
+    const preferredStartUnit = startIdx !== null ? activeUnits[startIdx] : null;
+    const preferredStartLesson = preferredStartUnit?.lessons?.find((l) => !(lessonStars[l.id] >= 1)) || null;
+    const rec = preferredStartLesson
+      ? { unitId: preferredStartUnit.id, lessonId: preferredStartLesson.id }
+      : getNextRecommendation(activeUnits, progress, goalId);
+    const recUnit = activeUnits.find(u => u.id === rec.unitId) || activeUnits[0];
     const recLesson = rec.lessonId ? recUnit.lessons.find(l => l.id === rec.lessonId) : null;
 
     // Top 3 goal-priority units (besides unit 1) get a "แนะนำตามเป้าหมาย" badge
     const topGoalUnits = new Set((GOAL_UNIT_PRIORITY[goalId] || []).slice(0, 3));
 
-    const totalLessons = UNITS.reduce((s, u) => s + u.lessons.length, 0);
+    const totalLessons = activeUnits.reduce((s, u) => s + u.lessons.length, 0);
     const completedLessons = Object.values(lessonStars).filter(v => v >= 1).length;
     const totalStars = Object.values(lessonStars).reduce((s, v) => s + Number(v || 0), 0);
 
@@ -51,8 +98,8 @@ if (core) {
       </div>
 
       <div class="lp-units-wrap">
-        ${UNITS.map((unit, uIdx) => {
-          const unlocked = isUnitUnlocked(uIdx, UNITS, progress);
+        ${activeUnits.map((unit, uIdx) => {
+          const unlocked = isUnitUnlocked(uIdx, activeUnits, progress);
           const cpPassed = Boolean(checkpoints[unit.id]?.passed);
           const allLessons3Stars = unit.lessons.every(l => (lessonStars[l.id] || 0) >= 3);
           const crowned = cpPassed && allLessons3Stars;
@@ -140,7 +187,7 @@ if (core) {
 
     container.querySelectorAll('[data-lesson-id]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const u = UNITS.find(x => x.id === btn.dataset.lessonUnit);
+        const u = activeUnits.find(x => x.id === btn.dataset.lessonUnit);
         const l = u?.lessons.find(x => x.id === btn.dataset.lessonId);
         if (u && l) {
           activeRunner = { unit: u, lesson: l };
@@ -151,7 +198,7 @@ if (core) {
 
     container.querySelectorAll('[data-cp]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const u = UNITS.find(x => x.id === btn.dataset.cp);
+        const u = activeUnits.find(x => x.id === btn.dataset.cp);
         if (u) {
           activeRunner = { unit: u, lesson: null };
           rerenderAll();
@@ -161,8 +208,9 @@ if (core) {
   };
 
   const renderTab = (host) => {
+    const { units: activeUnits } = resolvePathData(core);
     const ext = getProgress();
-    if (!onboardingPrompted && !ext.profile?.goal) {
+    if (!onboardingPrompted && !ext.profile?.goal && core.activeCourse === 'zh') {
       onboardingPrompted = true;
       setTimeout(() => openGoalModal({ core, onSaved: () => renderTab(host) }), 120);
     }
@@ -174,10 +222,10 @@ if (core) {
         core,
         unit: activeRunner.unit,
         lesson: activeRunner.lesson,
-        allUnits: UNITS,
+        allUnits: activeUnits,
         onComplete: ({ passed, stars, pct, isCheckpoint }) => {
           const cur = getProgress();
-          const unitIdx = UNITS.findIndex(u => u.id === activeRunner.unit.id);
+          const unitIdx = activeUnits.findIndex(u => u.id === activeRunner.unit.id);
           if (isCheckpoint) {
             const checkpoints = { ...(cur.checkpoints || {}) };
             const prev = checkpoints[activeRunner.unit.id] || {};
@@ -186,15 +234,32 @@ if (core) {
               pct: Math.max(Number(prev.pct || 0), pct)
             };
             const unlockedUpTo = passed
-              ? Math.max(Number(cur.unlockedUpTo || 0), Math.min(UNITS.length - 1, unitIdx + 1))
+              ? Math.max(Number(cur.unlockedUpTo || 0), Math.min(activeUnits.length - 1, unitIdx + 1))
               : Number(cur.unlockedUpTo || 0);
             core.setExt('lesson-path', { checkpoints, unlockedUpTo }, { reason: `lp-cp-${activeRunner.unit.id}` });
           } else {
             const lessonStars = { ...(cur.lessonStars || {}) };
             const lid = activeRunner.lesson.id;
             lessonStars[lid] = Math.max(Number(lessonStars[lid] || 0), stars);
-            core.setExt('lesson-path', { lessonStars }, { reason: `lp-ls-${lid}` });
+            const allUnitLessonsDone = (activeRunner.unit.lessons || []).every((l) => Number(lessonStars[l.id] || 0) >= 1);
+            const unlockedUpTo = allUnitLessonsDone
+              ? Math.max(Number(cur.unlockedUpTo || 0), Math.min(activeUnits.length - 1, unitIdx + 1))
+              : Number(cur.unlockedUpTo || 0);
+            core.setExt('lesson-path', { lessonStars, unlockedUpTo }, { reason: `lp-ls-${lid}` });
           }
+          const updatedProgress = getProgress();
+          const promotion = passed ? syncAutoAdvanceForCourse(core, core.activeCourse || 'zh', activeUnits) : null;
+          const nextStep = passed ? resolveNextLessonStep(activeRunner.unit, activeRunner.lesson, activeUnits, updatedProgress) : null;
+          return { nextStep, promotion };
+        },
+        onNext: (nextStep) => {
+          if (!nextStep?.unit) {
+            activeRunner = null;
+            renderTab(host);
+            return;
+          }
+          activeRunner = { unit: nextStep.unit, lesson: nextStep.lesson || null };
+          renderTab(host);
         },
         onExit: () => {
           activeRunner = null;
@@ -240,6 +305,10 @@ if (core) {
       });
     }
   };
+
+  core.on?.('course', () => {
+    activeRunner = null;
+  });
 
   core.registerTab({
     id: 'lesson-path',

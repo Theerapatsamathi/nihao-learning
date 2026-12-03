@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nihao-cache-v40';
+const CACHE_NAME = 'nihao-cache-v49';
 const AUDIO_CACHE = 'nihao-audio-v1';
 const META_CACHE = 'nihao-meta-v1';
 const PRESERVED_CACHES = new Set([CACHE_NAME, AUDIO_CACHE, META_CACHE]);
@@ -19,10 +19,12 @@ const CORE_ASSETS = [
   '/data/fun-pack-data.js'
 ];
 
-// Trusted external origins to cache for offline character strokes
+// Trusted external origins to cache for offline character strokes & fonts
 const CACHEABLE_EXTERNAL_ORIGINS = new Set([
   'https://cdn.jsdelivr.net',
-  'https://esm.sh'
+  'https://esm.sh',
+  'https://fonts.googleapis.com',
+  'https://fonts.gstatic.com'
 ]);
 
 self.addEventListener('install', (event) => {
@@ -128,10 +130,10 @@ self.addEventListener('fetch', (event) => {
   const isCacheableExternal = CACHEABLE_EXTERNAL_ORIGINS.has(url.origin);
   if (!isSameOrigin && !isCacheableExternal) return;
 
-  // Cache-first for immutable Vite hashed bundles, vendored libs, and stroke JSONs
+  // Cache-first for immutable Vite hashed bundles, vendored libs, font binaries, and stroke JSONs
   if (
     (isSameOrigin && (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/vendor/'))) ||
-    (isCacheableExternal && url.hostname === 'cdn.jsdelivr.net')
+    (isCacheableExternal && (url.hostname === 'cdn.jsdelivr.net' || url.hostname === 'fonts.gstatic.com'))
   ) {
     event.respondWith(
       caches.match(event.request).then((cached) => {
@@ -148,7 +150,28 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first with cache fallback for HTML & data packs (including lazy lexicon.js)
+  // Stale-While-Revalidate for /data/*.js & Google Fonts CSS so repeat app launches are instant (<15ms)
+  if (
+    (isSameOrigin && url.pathname.startsWith('/data/')) ||
+    (isCacheableExternal && url.hostname === 'fonts.googleapis.com')
+  ) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then((cache) =>
+        cache.match(event.request, { ignoreSearch: true }).then((cached) => {
+          const networkPromise = fetch(event.request)
+            .then((res) => {
+              if (res && res.status === 200) cache.put(event.request, res.clone());
+              return res;
+            })
+            .catch(() => cached);
+          return cached || networkPromise;
+        })
+      )
+    );
+    return;
+  }
+
+  // Network-first with cache fallback for HTML shell & manifest
   event.respondWith(
     fetch(event.request)
       .then((res) => {

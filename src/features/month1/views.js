@@ -26,7 +26,7 @@ export function renderMonth1Tab(core, host) {
 
   host.innerHTML = `
     <div class="m1-subnav">
-      <button type="button" class="m1-pill ${uiState.subTab === 'home' ? 'active' : ''}" data-sub="home">🌱 แผน 90 วัน (HSK 1–3)</button>
+      <button type="button" class="m1-pill ${uiState.subTab === 'home' ? 'active' : ''}" data-sub="home">🌱 แผน Month 1 (HSK 1)</button>
       <button type="button" class="m1-pill ${uiState.subTab === 'tones' ? 'active' : ''}" data-sub="tones">🎵 20 คู่วรรณยุกต์ (${stats.tonePairsDone}/20)</button>
       <button type="button" class="m1-pill ${uiState.subTab === 'mnem' ? 'active' : ''}" data-sub="mnem">🧠 64 ภาพจำอักษร (${stats.mnemonicsDone}/64)</button>
       <button type="button" class="m1-pill ${uiState.subTab === 'surv' ? 'active' : ''}" data-sub="surv">🗣️ 50 ประโยคเอาตัวรอด</button>
@@ -162,7 +162,7 @@ function renderHomeView(core, body, rootHost, ext, stats, todayDay) {
   body.innerHTML = `
     <div class="card-panel m1-hero">
       <div class="m1-hero-left">
-        <div class="m1-tag">🌱 เส้นทาง 90 วัน (0 → HSK 1 → HSK 2 → HSK 3) · มาตรฐานสอบผ่าน ≥ ${DAILY_MASTERY_PASS_PCT}% ทุกวัน</div>
+        <div class="m1-tag">🌱 เส้นทาง Month 1 · 30 วัน (0 → HSK 1) · มาตรฐานสอบผ่าน ≥ ${DAILY_MASTERY_PASS_PCT}% ทุกวัน</div>
         <h2 style="margin:8px 0 6px">เป้าหมายปัจจุบัน: Day ${todayDay} / 90 ${curRec.passed ? '✅ สอบผ่านครบแล้ว!' : (curRec.attempts > 0 ? `(ล่าสุด ${curRec.lastPct}% · ต้องซ่อมให้ถึง ${DAILY_MASTERY_PASS_PCT}%)` : '')}</h2>
         <p class="m1-muted" style="margin:0 0 14px">ระบบล็อกคุณภาพครบ 3 เดือน: <b>เคลียร์ FSRS → เรียนและฝึกพูด → สอบรายวัน ≥ ${DAILY_MASTERY_PASS_PCT}% → สอบบอสสะสมทุกสัปดาห์</b></p>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
@@ -178,7 +178,7 @@ function renderHomeView(core, body, rootHost, ext, stats, todayDay) {
         </div>
       </div>
       <div class="m1-kpi-mini">
-        <div><strong>${stats90.total90Done}/90</strong><span>ผ่านครบ 90 วัน</span></div>
+        <div><strong>${Math.min(30, stats90.total90Done)}/30</strong><span>ผ่านครบ Month 1</span></div>
         <div><strong>${stats90.m1Done}/30</strong><span>HSK 1</span></div>
         <div><strong>${stats90.m2Done + stats90.m3Done}/60</strong><span>HSK 2–3</span></div>
       </div>
@@ -213,7 +213,7 @@ function renderHomeView(core, body, rootHost, ext, stats, todayDay) {
     ` : `
       <div class="card-panel" style="margin-top:12px">
         <h3 style="margin:0 0 6px">👑 เดือนที่ 3 (Day 61–90 · HSK 3 · 600 คำ)</h3>
-        <p class="m1-muted" style="margin:0 0 14px;font-size:13px">ปราบไวยากรณ์ระดับกลาง (ประโยค 把, ถูกกระทำ 被, ทิศทางซ้อน, คู่สับสน 或者/还是 · 刚才/刚刚 · 只要/只有) พร้อมภาษาทำงานและสอบจบ 90 วัน!</p>
+        <p class="m1-muted" style="margin:0 0 14px;font-size:13px">โฟกัสพื้นฐาน Month 1 ให้แน่นก่อน: พินอิน วรรณยุกต์ คำศัพท์ และประโยคเอาตัวรอด พร้อมเกณฑ์สอบผ่าน ≥95%</p>
         ${renderWeeklyJourney(MONTH3_DAYS_61_90, 'adv')}
       </div>
     `}

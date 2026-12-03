@@ -143,7 +143,7 @@ export function buildAudioPackItems(words, limit = DAILY_TTS_CAP) {
   const seen = new Set();
   const out = [];
   for (const w of words) {
-    const text = (typeof w === 'string' ? w : (w && (w.zh || w.hanzi || w.word))) || '';
+    const text = (typeof w === 'string' ? w : (w && (w.script || w.zh || w.hanzi || w.word))) || '';
     const trimmed = text.trim();
     if (!trimmed || seen.has(trimmed)) continue;
     seen.add(trimmed);

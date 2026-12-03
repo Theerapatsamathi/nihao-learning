@@ -8,9 +8,60 @@ import {
 import { renderToneCoachRunner } from './tone-coach.js';
 import { renderStreetListeningRunner, renderBlindDictationRunner } from './realworld-drills.js';
 import { renderFsrsQuizGate, renderWeaknessGrinder } from './mastery-drills.js';
+import { build90DayCurriculum, summarizeCourseLearning, getCourseExamPlan } from '../../core/learning-os.js';
+
+function renderCourseAnalyticsTab(core, host) {
+  const course = core.activeCourse;
+  const pack = core.getActiveCourseData?.(course) || {};
+  if (!(pack.vocab || []).length && typeof core.ensureCoursePackLoaded === 'function') {
+    host.innerHTML = `<div class="card-panel">กำลังโหลดข้อมูล analytics ของคอร์ส...</div>`;
+    core.ensureCoursePackLoaded(course).then(() => renderCourseAnalyticsTab(core, host));
+    return;
+  }
+  const slot = core.getCourseProgress?.(course) || {};
+  const parity = slot.ext?.month1?.courseProgress?.[course] || {};
+  const summary = summarizeCourseLearning({ course, pack, slot: { courseProgress: { [course]: parity } } });
+  const days = build90DayCurriculum({ course, pack });
+  const exam = getCourseExamPlan({ course, pack, day: summary.day });
+  const skillLabel = (skill) => ({ kana: 'คานะ', vocabulary: 'คำศัพท์', listening: 'การฟัง', speaking: 'การพูด', grammar: 'ไวยากรณ์', writing: 'การเขียน' }[skill] || skill);
+  const langTitle = course === 'ja' ? 'Japanese · JLPT N5 → N4' : 'English · CEFR A1 → B1';
+
+  host.innerHTML = `
+    <div class="card-panel m1-hero">
+      <div class="m1-hero-left">
+        <div class="m1-tag">📊 ${langTitle} · Learning OS Analytics</div>
+        <h2 style="margin:8px 0 4px">ภาพรวมการเรียนของคอร์สนี้</h2>
+        <p class="m1-muted" style="margin:0">ข้อมูลชุดนี้แยกจากภาษาจีนและคอร์สอื่นโดยสมบูรณ์</p>
+      </div>
+      <div class="m1-kpi-mini">
+        <div><strong>Day ${summary.day}/90</strong><span>เส้นทาง</span></div>
+        <div><strong>${summary.completedPct}%</strong><span>ความคืบหน้า</span></div>
+        <div><strong>${summary.accuracy}%</strong><span>ความแม่น</span></div>
+        <div><strong>${summary.attempts}</strong><span>attempts</span></div>
+      </div>
+    </div>
+
+    <div class="card-panel course-analytics-card" style="margin-top:14px">
+      <div class="ca-head"><div><h3>🗓️ 90-Day Progression</h3><p class="m1-muted">${core.escapeHtml(summary.phase.th)} · วันนี้โฟกัส ${core.escapeHtml(summary.objective)}</p></div><button type="button" class="btn-primary m1-mini-btn" data-ca-go="today">▶ กลับไปทำวันนี้</button></div>
+      <div class="ca-day-grid" aria-label="90 day progression">
+        ${days.map((item) => `<button type="button" class="ca-day ${item.day < summary.day ? 'is-done' : item.day === summary.day ? 'is-current' : ''}" data-ca-go="today" title="Day ${item.day}: ${core.escapeHtml(item.objective)}"><span>${item.day}</span>${item.checkpoint ? '<i>◆</i>' : ''}</button>`).join('')}
+      </div>
+      <div class="ca-legend"><span><i class="is-done"></i> ผ่านแล้ว</span><span><i class="is-current"></i> วันนี้</span><span>◆ checkpoint</span></div>
+    </div>
+
+    <div class="ca-two-col">
+      <section class="card-panel course-analytics-card"><div class="ca-head"><h3>📉 Weakness Analytics</h3><span class="m1-tag">${course.toUpperCase()} only</span></div><div class="ca-skill-list">${summary.weakness.skills.map((item) => `<div class="ca-skill-row"><div><strong>${core.escapeHtml(skillLabel(item.skill))}</strong><small>${item.total ? `${item.total} attempts` : 'ยังไม่มี baseline'}</small></div><div class="ca-score"><b>${item.total ? `${item.score}%` : '—'}</b><span><i style="width:${item.total ? item.score : 0}%"></i></span></div></div>`).join('')}</div><div class="info-box ca-recommend">🎯 แนะนำถัดไป: ${summary.weakness.weakest.map(skillLabel).join(' · ') || 'ทำ Daily Session แรก'}</div></section>
+      <section class="card-panel course-analytics-card"><div class="ca-head"><h3>🧪 Exam Hub</h3><span class="ca-pass">≥${exam.passPct}%</span></div><h4 style="margin:10px 0 4px">${core.escapeHtml(exam.title)}</h4><p class="m1-muted">${exam.questionCount} ข้อ · checkpoint ของ Day ${summary.day} · ต้องผ่านก่อนเลื่อนไปวันถัดไป</p><div class="ca-exam-actions"><button type="button" class="btn-primary" data-ca-go="mock">เปิด Exam Hub</button><button type="button" class="btn-secondary" data-ca-go="speak-studio">ฝึกพูดก่อนสอบ</button></div></section>
+    </div>
+
+    <section class="card-panel course-analytics-card" style="margin-top:14px"><div class="ca-head"><div><h3>🧭 Next 3 study moves</h3><p class="m1-muted">คำแนะนำจาก phase และจุดอ่อนล่าสุด</p></div><button type="button" class="btn-secondary m1-mini-btn" data-ca-go="vocab">เปิด Review</button></div><div class="ca-move-grid">${days.slice(summary.day - 1, summary.day + 3).map((item, index) => `<article class="ca-move ${index === 0 ? 'is-today' : ''}"><span>Day ${item.day}</span><strong>${core.escapeHtml(item.objective)}</strong><small>${item.reviewMinutes} นาที review · ${item.checkpoint ? 'มี checkpoint' : 'ฝึกต่อเนื่อง'}</small></article>`).join('')}</div></section>
+  `;
+  host.querySelectorAll('[data-ca-go]').forEach((btn) => btn.addEventListener('click', () => core.switchTab(btn.dataset.caGo)));
+}
 
 export function renderAnalyticsTab(core, host) {
   if (!host) return;
+  if (core.activeCourse !== 'zh') return renderCourseAnalyticsTab(core, host);
   const ext = core.getExt('month1') || {};
   const tk = core.todayKey();
   const g = core.computeGameStats();
@@ -53,7 +104,7 @@ export function renderAnalyticsTab(core, host) {
               : c.level === 3 ? 'rgba(22,163,74,0.8)'
               : '#15803d';
             const isSel = c.dateKey === selectedDate;
-            return `<button type="button" data-cal-day="${c.dateKey}" title="${c.dateKey}: ${c.minutes} นาที" style="height:26px;border-radius:6px;border:${isSel ? '2px solid var(--sys-accent,#007aff)' : '1px solid transparent'};background:${bg};cursor:pointer"></button>`;
+            return `<button type="button" data-cal-day="${c.dateKey}" aria-label="${c.dateKey}: ${c.minutes} นาที" title="${c.dateKey}: ${c.minutes} นาที" style="height:26px;border-radius:6px;border:${isSel ? '2px solid var(--sys-accent,#007aff)' : '1px solid transparent'};background:${bg};cursor:pointer"></button>`;
           }).join('')}
         </div>
 
@@ -95,11 +146,10 @@ export function renderAnalyticsTab(core, host) {
         </div>
 
         <div class="card-panel">
-          <h3 style="margin:0 0 10px">🎯 พยากรณ์วันจบ HSK 1–3 (สปีด ${eta.pacePerWeek} วัน/สัปดาห์)</h3>
+          <h3 style="margin:0 0 10px">🎯 พยากรณ์วันจบ Month 1 / HSK 1 (สปีด ${eta.pacePerWeek} วัน/สัปดาห์)</h3>
           <div class="m1-list" style="margin-bottom:12px">
             <div class="m1-item"><span>🌱 HSK 1 (Day 30)</span><strong>${core.escapeHtml(eta.hsk1.etaDate)}</strong></div>
-            <div class="m1-item"><span>🚀 HSK 2 (Day 60)</span><strong>${core.escapeHtml(eta.hsk2.etaDate)}</strong></div>
-            <div class="m1-item"><span>👑 HSK 3 (Day 90)</span><strong>${core.escapeHtml(eta.hsk3.etaDate)}</strong></div>
+            <div class="m1-item"><span>🧭 หลักสูตรถัดไป</span><strong>กำลังเตรียม</strong></div>
           </div>
           <h4 style="margin:10px 0 6px;font-size:13.5px">⚠️ คำที่ผิดบ่อยที่สุด (Top 5 Nemesis)</h4>
           ${diag.nemesis.length ? `

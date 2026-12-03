@@ -144,7 +144,7 @@ export function applyLanguage(lang, core) {
   document.documentElement.dataset.lang = currentLang;
 
   const btn = document.getElementById('pf-lang-toggle');
-  if (btn) btn.textContent = currentLang === 'en' ? '🇬🇧 EN' : '🇹🇭 TH';
+  if (btn) btn.textContent = currentLang === 'en' ? '🌐 UI: EN' : '🌐 UI: ไทย';
 
   walkAndTranslate(document.body);
   if (core && typeof core.emit === 'function') {
@@ -161,8 +161,8 @@ export function initLanguageSwitcher(core) {
     btn.id = 'pf-lang-toggle';
     btn.className = 'btn-secondary pf-lang-btn';
     btn.style.cssText = 'padding:5px 10px;font-size:12px;font-weight:700;border-radius:999px;white-space:nowrap';
-    btn.title = 'Switch UI Language (Thai / English)';
-    btn.textContent = currentLang === 'en' ? '🇬🇧 EN' : '🇹🇭 TH';
+    btn.title = 'สลับภาษาเมนูของแอป (ไทย / English)';
+    btn.textContent = currentLang === 'en' ? '🌐 UI: EN' : '🌐 UI: ไทย';
     btn.addEventListener('click', () => {
       applyLanguage(currentLang === 'th' ? 'en' : 'th', core);
       core?.showToast(currentLang === 'en' ? 'Switched UI to English 🇬🇧' : 'เปลี่ยนภาษาเป็นภาษาไทย 🇹🇭');
@@ -183,11 +183,13 @@ export function initLanguageSwitcher(core) {
         });
       }
     });
-    observer.observe(document.body, { childList: true, subtree: true });
   }
 
   if (currentLang === 'en') {
+    observer.observe(document.body, { childList: true, subtree: true });
     setTimeout(() => applyLanguage('en', core), 120);
+  } else if (observer) {
+    observer.disconnect();
   }
 }
 
@@ -210,15 +212,18 @@ async function ensureFirebaseAuth() {
   if (fbAuthReady) return fbAuthReady;
   fbAuthReady = (async () => {
     const initRes = await fetch('/__/firebase/init.json').catch(() => null);
-    if (!initRes || !initRes.ok) return null;
+    if (!initRes || !initRes.ok) { fbAuthReady = null; return null; }
     const cfg = await initRes.json().catch(() => null);
-    if (!cfg || !cfg.apiKey) return null;
+    if (!cfg || !cfg.apiKey) { fbAuthReady = null; return null; }
     await loadScriptOnce('/__/firebase/10.12.2/firebase-app-compat.js');
     await loadScriptOnce('/__/firebase/10.12.2/firebase-auth-compat.js');
-    if (!window.firebase) return null;
+    if (!window.firebase) { fbAuthReady = null; return null; }
     if (!window.firebase.apps.length) window.firebase.initializeApp(cfg);
     return window.firebase.auth();
-  })();
+  })().catch(() => {
+    fbAuthReady = null;
+    return null;
+  });
   return fbAuthReady;
 }
 
@@ -239,7 +244,7 @@ export function initFirebaseGoogleAuth(core) {
     }
   }
 
-  // Attach x-nihao-lang and verified Authorization Bearer token to all same-origin /api/* fetches
+  // Attach x-nihao-lang, x-nihao-course, and verified Authorization Bearer token to all same-origin /api/* fetches
   if (!window.__nihaoFetchWrapped && typeof window.fetch === 'function') {
     window.__nihaoFetchWrapped = true;
     const origFetch = window.fetch.bind(window);
@@ -248,6 +253,9 @@ export function initFirebaseGoogleAuth(core) {
       if (url.startsWith('/api/')) {
         const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
         headers.set('x-nihao-lang', currentLang);
+        if (!headers.has('x-nihao-course') && core?.activeCourse) {
+          headers.set('x-nihao-course', core.activeCourse);
+        }
         const idToken = await getFreshFirebaseToken();
         if (idToken) {
           headers.set('Authorization', `Bearer ${idToken}`);
@@ -281,11 +289,16 @@ export function initFirebaseGoogleAuth(core) {
   };
 
   // Check existing Firebase session on load and auto-pull cloud progress
-  ensureFirebaseAuth().then((auth) => {
+  ensureFirebaseAuth().then(async (auth) => {
     if (!auth) return;
+    // Complete redirect sign-in if returning from signInWithRedirect (popup-blocked / mobile Safari)
+    await auth.getRedirectResult().catch(() => null);
     auth.onAuthStateChanged(async (user) => {
       window.__nihaoFirebaseUser = user || null;
+      cachedIdToken = '';
+      cachedIdTokenExp = 0;
       updateHeader(user);
+      core?.emit?.('auth-state', { status: user ? 'signed-in' : 'ready', provider: 'firebase', signedIn: Boolean(user) });
       if (user && typeof core?.pullCloudProgress === 'function') {
         await core.pullCloudProgress(true);
       }
@@ -298,6 +311,7 @@ export function initFirebaseGoogleAuth(core) {
     if (!googleBtn) return;
     e.preventDefault();
     e.stopImmediatePropagation();
+    googleBtn.disabled = true;
     try {
       const auth = await ensureFirebaseAuth();
       if (!auth) {
@@ -305,20 +319,93 @@ export function initFirebaseGoogleAuth(core) {
         return;
       }
       const provider = new window.firebase.auth.GoogleAuthProvider();
-      const cred = await auth.signInWithPopup(provider);
-      window.__nihaoFirebaseUser = cred.user;
-      updateHeader(cred.user);
-      const bd = document.getElementById('vb-modal-backdrop');
-      if (bd) bd.hidden = true;
-      core?.showToast(currentLang === 'en' ? `Welcome, ${cred.user.displayName || 'Learner'}!` : `เข้าสู่ระบบด้วย Google สำเร็จ! ยินดีต้อนรับ ${cred.user.displayName || ''}`);
-      if (typeof core?.pullCloudProgress === 'function') {
-        await core.pullCloudProgress(false);
+      try {
+        const cred = await auth.signInWithPopup(provider);
+        window.__nihaoFirebaseUser = cred.user;
+        cachedIdToken = '';
+        cachedIdTokenExp = 0;
+        updateHeader(cred.user);
+        const bd = document.getElementById('vb-modal-backdrop');
+        if (bd) bd.hidden = true;
+        core?.showToast(currentLang === 'en' ? `Welcome, ${cred.user.displayName || 'Learner'}!` : `เข้าสู่ระบบด้วย Google สำเร็จ! ยินดีต้อนรับ ${cred.user.displayName || ''}`);
+        if (typeof core?.pullCloudProgress === 'function') {
+          await core.pullCloudProgress(false);
+        }
+      } catch (popupErr) {
+        if (popupErr?.code === 'auth/popup-blocked' || popupErr?.code === 'auth/cancelled-popup-request') {
+          await auth.signInWithRedirect(provider);
+          return;
+        }
+        throw popupErr;
       }
     } catch (err) {
+      if (err?.code === 'auth/popup-closed-by-user') return;
       const msg = err?.code === 'auth/configuration-not-found' || err?.code === 'auth/operation-not-allowed'
         ? 'กรุณาเปิด Google Provider ใน Firebase Console → Authentication ก่อนใช้งานครับ'
         : (err?.message || 'เข้าสู่ระบบด้วย Google ไม่สำเร็จ');
       core?.showToast(msg);
+    } finally {
+      googleBtn.disabled = false;
+    }
+  }, true);
+
+  // Intercept Email/Password auth form on Firebase Hosting so both Google and Email sign-in work seamlessly
+  document.addEventListener('submit', async (e) => {
+    const form = e.target?.closest?.('#auth-form');
+    if (!form) return;
+    if (!isFirebaseHost) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+
+    const email = String(document.getElementById('auth-email')?.value || '').trim();
+    const pass = String(document.getElementById('auth-pass')?.value || '');
+    const nameInput = document.getElementById('auth-name');
+    const isSignup = Boolean(nameInput);
+    const displayName = String(nameInput?.value || '').trim();
+    const errEl = document.getElementById('auth-err');
+    const subBtn = document.getElementById('auth-submit-btn');
+    if (errEl) errEl.hidden = true;
+    if (subBtn) subBtn.disabled = true;
+
+    try {
+      const auth = await ensureFirebaseAuth();
+      if (!auth) throw new Error('ระบบ Firebase Auth ยังไม่พร้อม กรุณาลองกดเข้าสู่ระบบด้วย Google');
+      let cred;
+      if (isSignup) {
+        cred = await auth.createUserWithEmailAndPassword(email, pass);
+        if (displayName && cred.user?.updateProfile) {
+          await cred.user.updateProfile({ displayName }).catch(() => {});
+        }
+      } else {
+        cred = await auth.signInWithEmailAndPassword(email, pass);
+      }
+      window.__nihaoFirebaseUser = cred.user;
+      cachedIdToken = '';
+      cachedIdTokenExp = 0;
+      updateHeader(cred.user);
+      const bd = document.getElementById('vb-modal-backdrop');
+      if (bd) bd.hidden = true;
+      core?.showToast(isSignup ? 'สมัครสมาชิกและเข้าสู่ระบบเรียบร้อย!' : 'เข้าสู่ระบบสำเร็จ! กำลังซิงก์ข้อมูล...');
+      if (typeof core?.pullCloudProgress === 'function') {
+        await core.pullCloudProgress(false);
+      }
+    } catch (err) {
+      let friendly = err?.message || 'เข้าสู่ระบบไม่สำเร็จ';
+      if (err?.code === 'auth/operation-not-allowed' || err?.code === 'auth/configuration-not-found') {
+        friendly = 'กรุณากด "เข้าสู่ระบบด้วย Google" ด้านบน (หรือเปิด Email/Password ใน Firebase Console)';
+      } else if (err?.code === 'auth/invalid-credential' || err?.code === 'auth/wrong-password' || err?.code === 'auth/user-not-found') {
+        friendly = 'อีเมลหรือรหัสผ่านไม่ถูกต้อง (หากยังไม่เคยสมัคร กดแท็บ "สมัครสมาชิกใหม่")';
+      } else if (err?.code === 'auth/email-already-in-use') {
+        friendly = 'อีเมลนี้สมัครไว้แล้ว กรุณาสลับไปแท็บ "เข้าสู่ระบบ"';
+      }
+      if (errEl) {
+        errEl.textContent = friendly;
+        errEl.hidden = false;
+      } else {
+        core?.showToast(friendly);
+      }
+    } finally {
+      if (subBtn) subBtn.disabled = false;
     }
   }, true);
 }

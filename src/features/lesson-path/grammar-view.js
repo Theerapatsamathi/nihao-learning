@@ -7,6 +7,20 @@ export function renderGrammarView(host, { core }) {
   let selectedId = null;
 
   const getLearnedMap = () => ({ ...(core.getExt('lesson-path')?.grammarLearned || {}) });
+  const cards = core.activeCourse !== 'zh'
+    ? (core.getActiveCourseData?.()?.grammar || []).map((g) => ({
+      ...g,
+      pattern: g.pattern || g.example || g.title,
+      summary: g.summary || g.explanation || g.th,
+      tip: g.tip || g.th,
+      examples: Array.isArray(g.examples) && g.examples.length
+        ? g.examples
+        : [{ hz: g.example || '', py: g.reading || '', th: g.th || '' }],
+      quiz: Array.isArray(g.quiz) && g.quiz.length
+        ? g.quiz
+        : [{ q: g.quiz?.prompt || g.example || g.title, choices: [g.example || g.title, 'ยังไม่ใช่โครงสร้างนี้', 'ขอดูตัวอย่างเพิ่ม'], answer: 0 }]
+    }))
+    : GRAMMAR_CARDS;
 
   const toggleLearned = (id, forceValue = null) => {
     const map = getLearnedMap();
@@ -132,9 +146,10 @@ export function renderGrammarView(host, { core }) {
 
   const renderList = () => {
     const learnedMap = getLearnedMap();
-    const learnedCount = GRAMMAR_CARDS.filter(c => learnedMap[c.id]).length;
-    const filtered = GRAMMAR_CARDS.filter(c => {
-      if (filter === 'HSK 1' || filter === 'HSK 2') return c.level === filter;
+    const learnedCount = cards.filter(c => learnedMap[c.id]).length;
+    const levelFilters = [...new Set(cards.map(c => c.level).filter(Boolean))].slice(0, 3);
+    const filtered = cards.filter(c => {
+      if (levelFilters.includes(filter)) return c.level === filter;
       if (filter === 'learned') return Boolean(learnedMap[c.id]);
       if (filter === 'unlearned') return !learnedMap[c.id];
       return true;
@@ -144,13 +159,12 @@ export function renderGrammarView(host, { core }) {
       <div class="lp-section-card card-panel">
         <div class="lp-section-head">
           <div>
-            <h3>📖 การ์ดไวยากรณ์ (${learnedCount}/${GRAMMAR_CARDS.length} เรียนแล้ว)</h3>
-            <p class="lp-muted">สรุปไวยากรณ์ HSK 1–2 ภาษาไทยเข้าใจง่าย พร้อมตัวอย่างเสียงและควิซ 3 ข้อทุกหัวข้อ</p>
+            <h3>📖 การ์ดไวยากรณ์ (${learnedCount}/${cards.length} เรียนแล้ว)</h3>
+            <p class="lp-muted">${core.activeCourse === 'en' ? 'English grammar ที่ใช้ได้จริง พร้อมตัวอย่างและแบบฝึกสั้น' : core.activeCourse === 'ja' ? 'สรุปไวยากรณ์ญี่ปุ่น JLPT N5–N4 พร้อมคำช่วย ตัวอย่างเสียง และควิซ' : 'สรุปไวยากรณ์ HSK 1–2 ภาษาไทยเข้าใจง่าย พร้อมตัวอย่างเสียงและควิซ 3 ข้อทุกหัวข้อ'}</p>
           </div>
           <div class="lp-pill-group">
-            <button type="button" class="lp-pill ${filter === 'all' ? 'is-active' : ''}" data-f="all">ทั้งหมด (${GRAMMAR_CARDS.length})</button>
-            <button type="button" class="lp-pill ${filter === 'HSK 1' ? 'is-active' : ''}" data-f="HSK 1">HSK 1</button>
-            <button type="button" class="lp-pill ${filter === 'HSK 2' ? 'is-active' : ''}" data-f="HSK 2">HSK 2</button>
+            <button type="button" class="lp-pill ${filter === 'all' ? 'is-active' : ''}" data-f="all">ทั้งหมด (${cards.length})</button>
+            ${levelFilters.map(lv => `<button type="button" class="lp-pill ${filter === lv ? 'is-active' : ''}" data-f="${core.escapeHtml(lv)}">${core.escapeHtml(lv)}</button>`).join('')}
             <button type="button" class="lp-pill ${filter === 'unlearned' ? 'is-active' : ''}" data-f="unlearned">ยังไม่เรียน</button>
           </div>
         </div>
@@ -181,7 +195,7 @@ export function renderGrammarView(host, { core }) {
     host.querySelectorAll('[data-open]').forEach(btn => {
       btn.addEventListener('click', () => {
         selectedId = btn.dataset.open;
-        const card = GRAMMAR_CARDS.find(c => c.id === selectedId);
+        const card = cards.find(c => c.id === selectedId);
         if (card) renderDetail(card);
       });
     });

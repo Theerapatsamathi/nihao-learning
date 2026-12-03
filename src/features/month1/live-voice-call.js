@@ -773,6 +773,11 @@ export function renderLiveVoiceCallRunner(core, host, onExit, options = {}) {
     render();
     scrollFeedToBottom();
 
+    // Preload suggested next reply hints into TTS cache while partner speaks!
+    if (Array.isArray(currentHints) && currentHints.length) {
+      core?.preloadSpeech?.(currentHints.map((h) => h.hz));
+    }
+
     speakPartnerLine(turnRes.replyHz, role.voice, () => {
       if (!destroyed && callState === 'live') {
         scheduleAutoUserTurn();
@@ -1177,11 +1182,14 @@ export function renderLiveVoiceCallRunner(core, host, onExit, options = {}) {
           </div>
         ` : ''}
 
-        <!-- Main Call Action Controls -->
+        <!-- Main Call Action Controls + SOS Lifesaver -->
         <div class="lv-controls-bar">
           <button type="button" class="lv-call-btn-main ${userListening ? 'is-listening' : ''}" id="lv-mic-btn" ${callState === 'thinking' ? 'disabled' : ''}>
             <span>${userListening ? '⏹️' : '🎙️'}</span>
-            <span>${callState === 'thinking' ? 'กำลังประมวลผล...' : (userListening ? 'พูดเสร็จแตะเพื่อส่ง (หรือหยุดอัตโนมัติ)' : 'แตะเพื่อพูดโต้ตอบ')}</span>
+            <span>${callState === 'thinking' ? 'กำลังประมวลผล...' : (userListening ? 'พูดจบ 1 วิ ส่งให้อัตโนมัติ (หรือแตะส่งเลย)' : 'แตะเพื่อพูดโต้ตอบ')}</span>
+          </button>
+          <button type="button" class="lv-sub-pill on" id="lv-sos-btn" style="padding:10px 14px;font-weight:800;background:rgba(245,158,11,0.22);border-color:rgba(251,191,36,0.55);color:#fde68a" title="อ่านประโยคช่วยชีวิตช้าๆ ให้พูดตามทันที">
+            🆘 ช่วยด้วย พูดต่อไม่ถูก!
           </button>
           <button type="button" class="lv-hangup-btn" id="lv-hangup">📵 วางสาย & สรุปผล</button>
         </div>
@@ -1255,6 +1263,26 @@ export function renderLiveVoiceCallRunner(core, host, onExit, options = {}) {
     });
 
     host.querySelector('#lv-mic-btn')?.addEventListener('click', () => beginUserVoiceTurn());
+    host.querySelector('#lv-sos-btn')?.addEventListener('click', () => {
+      stopMicCapture();
+      showHints = true;
+      showPinyin = true;
+      const rescue = currentHints[0] || {
+        hz: '不好意思，请再说慢一点儿。',
+        py: 'Bù hǎoyìsi, qǐng zài shuō màn yìdiǎnr.',
+        th: 'ขอโทษครับ/ค่ะ ช่วยพูดช้าลงอีกนิดได้ไหม?'
+      };
+      coachWhisper = `🆘 ประโยคช่วยชีวิต: "${rescue.hz}" (${rescue.py}) = ${rescue.th} — ฟังเสียงแล้วพูดตามใส่ไมค์ได้เลย!`;
+      render();
+      const prevRate = core.state.rate;
+      core.state.rate = 0.72;
+      speakPartnerLine(rescue.hz, 'female', () => {
+        core.state.rate = prevRate;
+        if (!destroyed && callState === 'live' && autoTurn) {
+          scheduleAutoUserTurn();
+        }
+      });
+    });
     host.querySelector('#lv-hangup')?.addEventListener('click', () => hangUpAndSummarize());
 
     host.querySelector('#lv-text-form')?.addEventListener('submit', (e) => {

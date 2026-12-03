@@ -11,7 +11,7 @@ const PRIMARY_SECTIONS = [
   {
     id: 'speak',
     title: '🎙️ ฝึกพูด & พากย์ AI',
-    tabs: ['speak-studio']
+    tabs: ['speak-studio', 'chart']
   },
   {
     id: 'vocab-read',
@@ -20,13 +20,13 @@ const PRIMARY_SECTIONS = [
   },
   {
     id: 'write-studio',
-    title: '✍️ คัดอักษร & แผนผังบทเรียน',
-    tabs: ['copybook', 'lesson-path']
+    title: '✍️ คัดอักษร & ศูนย์สอบ HSK',
+    tabs: ['copybook', 'lesson-path', 'mock']
   },
   {
     id: 'social',
-    title: '⚔️ ดวลสด & สถิติ',
-    tabs: ['arena', 'analytics']
+    title: '⚔️ ดวลสด & ห้องเรียน',
+    tabs: ['arena', 'classroom', 'analytics']
   }
 ];
 
@@ -143,6 +143,10 @@ export function initCleanSidebarOrganizer(core) {
         el.style.display = 'none';
       }
     });
+    // Re-sync active course visibility & labels after organizing so non-Mandarin courses stay 100% clean
+    if (core && core.activeCourse && core.activeCourse !== 'zh') {
+      core.emit?.('platform:lang', {});
+    }
   };
 
   // Auto-open parent <details> drawer when switching into a drawer tab
@@ -150,7 +154,7 @@ export function initCleanSidebarOrganizer(core) {
     if (!tabId) return;
     const btn = document.querySelector(`.sidebar .nav-link[data-tab="${tabId}"]`);
     const parentDrawer = btn?.closest?.('details.nav-more-drawer');
-    if (parentDrawer) parentDrawer.open = true;
+    if (parentDrawer && (core?.activeCourse || 'zh') === 'zh') parentDrawer.open = true;
   };
 
   if (core && typeof core.on === 'function') {

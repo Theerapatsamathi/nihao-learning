@@ -1,5 +1,7 @@
 ﻿// Platform feature group entry point (`settings-plus` tab)
+import '../../ui/style.css';
 import './style.css';
+import { initCourseSwitcher } from '../../ui/course-switcher.js';
 import { DATA_PACK_SIZES, formatBytes } from './logic.js';
 import { DISPLAY_MODE_META, initDisplayMode } from './display-mode.js';
 import { SFX_PACK_META, initHapticsSfx } from './haptics-sfx.js';
@@ -18,17 +20,34 @@ import { initZenLofiFocusMode } from './lofi-focus-mode.js';
 import { initUxPolish } from './ux-polish.js';
 import { renderChinaSuperAppSim } from './china-apps-sim.js';
 import { renderChinaImmersiveHub } from './china-immersive-hub.js';
+import { renderClassroomHub } from './classroom-hub.js';
 import { initCleanSidebarOrganizer } from './sidebar-organizer.js';
 
 const core = window.NihaoCore;
 
 if (core) {
+  initCourseSwitcher(core);
   initLanguageSwitcher(core);
   initFirebaseGoogleAuth(core);
   initUxPolish(core);
   initVibeAndCommandPalette(core);
   initZenLofiFocusMode(core);
   initCleanSidebarOrganizer(core);
+
+  core.registerTab({
+    id: 'classroom',
+    label: 'ห้องเรียน & ครูผู้สอน',
+    title: '👩‍🏫 ระบบห้องเรียน & แดชบอร์ดครูผู้สอน (Teacher & Classroom Hub)',
+    desc: 'สร้างห้องเรียนรหัส 6 หลัก สั่งการบ้านรายสัปดาห์ในคลิกเดียว พร้อมตารางตรวจงานและวิเคราะห์คำที่นักเรียนผิดบ่อยอัตโนมัติ',
+    emoji: '👩‍🏫',
+    iconClass: 'icon-indigo',
+    badge: 'LMS',
+    section: 'social',
+    sectionTitle: '⚔️ ดวลสด & ห้องเรียน',
+    render(host) {
+      renderClassroomHub(core, host);
+    }
+  });
 
   core.registerTab({
     id: 'china-superapp',
@@ -166,6 +185,9 @@ if (core) {
   });
 
   function renderSettingsPage(host) {
+    const activeCourse = core.activeCourse || 'zh';
+    const nonZh = activeCourse !== 'zh';
+    const courseLangLabel = activeCourse === 'en' ? 'ภาษาอังกฤษ' : activeCourse === 'ja' ? 'ภาษาญี่ปุ่น' : 'ภาษาจีน';
     const mode = displayCtrl.getMode();
     const hapticsPrefs = hapticsCtrl.getPrefs();
     const remCfg = remindersCtrl.getConfig();
@@ -173,8 +195,26 @@ if (core) {
     const nextRem = remindersCtrl.getNextReminder();
     const decks = offlineCtrl.getAvailableDecks();
     const quota = offlineCtrl.getTtsQuota();
-    const word = wotdCtrl.getTodayWord();
     const whatsNew = collectWhatsNewTabs();
+
+    // Course-aware Word of the Day
+    let word = wotdCtrl.getTodayWord();
+    if (nonZh) {
+      const pack = core.getActiveCourseData?.(activeCourse) || {};
+      const pool = pack.vocab || [];
+      if (pool.length) {
+        const picked = pool[new Date().getDate() % pool.length];
+        word = {
+          hanzi: picked.script,
+          pinyin: picked.reading || '',
+          thai: picked.th || picked.en || '',
+          level: picked.level || (activeCourse === 'ja' ? 'JLPT N5' : 'CEFR A2'),
+          exampleZh: (pack.units?.[0]?.sentences?.[0]?.hz) || '',
+          examplePy: (pack.units?.[0]?.sentences?.[0]?.py) || '',
+          exampleTh: (pack.units?.[0]?.sentences?.[0]?.th) || ''
+        };
+      }
+    }
 
     const permLabel =
       remCaps.permission === 'granted' ? 'อนุญาตแล้ว'
@@ -184,7 +224,8 @@ if (core) {
 
     host.innerHTML = `
       <div class="pf-grid">
-        <!-- #10 Global Display Mode -->
+        ${!nonZh ? `
+        <!-- #10 Global Display Mode (Mandarin Pinyin/Hanzi) -->
         <section class="card-panel pf-card">
           <div class="pf-card-head">
             <div>
@@ -205,32 +246,33 @@ if (core) {
             💡 คุณสามารถสลับโหมดอย่างรวดเร็วได้จากปุ่มลอยมุมซ้ายล่างของหน้าจอ หรืออ่านค่าจาก <code>document.documentElement.dataset.pfDisplay</code>
           </div>
         </section>
+        ` : ''}
 
         <!-- #40 Word of the Day -->
         <section class="card-panel pf-card">
           <div class="pf-card-head">
             <div>
-              <h2 class="pf-card-title">✨ คำศัพท์ประจำวัน (Word of the Day)</h2>
+              <h2 class="pf-card-title">✨ คำศัพท์${courseLangLabel}ประจำวัน (Word of the Day)</h2>
               <p class="pf-card-desc">สุ่มคำศัพท์อัตโนมัติตามวันที่ ${core.escapeHtml(core.todayKey())}</p>
             </div>
-            <span class="pf-badge">${core.escapeHtml(word?.level || 'HSK 1')}</span>
+            <span class="pf-badge">${core.escapeHtml(word?.level || 'Level 1')}</span>
           </div>
           ${word ? `
             <div class="pf-wotd-card-body">
-              <div class="pf-wotd-big-hz hanzi-font" data-pf-role="hanzi">${core.escapeHtml(word.hanzi)}</div>
+              <div class="pf-wotd-big-hz ${activeCourse === 'en' ? 'latin-font' : 'hanzi-font'}" data-pf-role="hanzi">${core.escapeHtml(word.hanzi)}</div>
               <div class="pf-wotd-big-py" data-pf-role="pinyin">${core.escapeHtml(word.pinyin)}</div>
               <div class="pf-wotd-big-th">${core.escapeHtml(word.thai)}</div>
               ${word.exampleZh ? `
                 <div class="pf-wotd-ex">
-                  <div class="hanzi-font" data-pf-role="hanzi">${core.escapeHtml(word.exampleZh)}</div>
+                  <div class="${activeCourse === 'en' ? 'latin-font' : 'hanzi-font'}" data-pf-role="hanzi">${core.escapeHtml(word.exampleZh)}</div>
                   ${word.examplePy ? `<div data-pf-role="pinyin">${core.escapeHtml(word.examplePy)}</div>` : ''}
                   ${word.exampleTh ? `<div>${core.escapeHtml(word.exampleTh)}</div>` : ''}
                 </div>
               ` : ''}
             </div>
             <div class="pf-inline-form">
-              <button type="button" class="btn-secondary" id="pf-wotd-speak">🔊 ฟังเสียง</button>
-              <button type="button" class="btn-primary" id="pf-wotd-share">📤 แชร์การ์ด PNG (1080×1920)</button>
+              <button type="button" class="btn-secondary" id="pf-wotd-speak" data-wotd-say="${core.escapeHtml(word.hanzi)}">🔊 ฟังเสียง</button>
+              ${!nonZh ? `<button type="button" class="btn-primary" id="pf-wotd-share">📤 แชร์การ์ด PNG (1080×1920)</button>` : ''}
             </div>
           ` : '<div class="pf-note">ยังไม่มีคำศัพท์ในคลัง</div>'}
         </section>
@@ -276,7 +318,7 @@ if (core) {
           <div class="pf-card-head">
             <div>
               <h2 class="pf-card-title">⏰ เตือนเวลาเรียน (Study Reminders)</h2>
-              <p class="pf-card-desc">แจ้งเตือนอัตโนมัติเมื่อยังไม่ได้ฝึกภาษาจีนในวันนี้</p>
+              <p class="pf-card-desc">แจ้งเตือนอัตโนมัติเมื่อยังไม่ได้ฝึก${courseLangLabel}ในวันนี้</p>
             </div>
             <span class="pf-badge ${remCaps.permission === 'granted' ? 'pf-badge-ok' : 'pf-badge-warn'}">${permLabel}</span>
           </div>
@@ -308,10 +350,11 @@ if (core) {
           <div class="pf-note">
             ${remCaps.isIOS && !remCaps.isStandalone
               ? '📱 บน iOS/iPadOS กรุณากด "เพิ่มไปยังหน้าจอโฮม" (Add to Home Screen) ก่อนจึงจะเปิดรับการแจ้งเตือนเว็บได้'
-              : 'ℹ️ ทำงานผ่าน Notification API + Service Worker ขณะเปิดแอปหรือติดตั้งเป็น PWA (รองรับ Periodic Background Sync บน Chrome/Edge เมื่อติดตั้งแอป ไม่ใช้เซิร์ฟเวอร์ Push)'}
+              : 'ℹ️ ทำงานผ่าน Notification API + Service Worker ขณะเปิดแอปหรือติดตั้งเป็น PWA'}
           </div>
         </section>
 
+        ${!nonZh ? `
         <!-- #38 Offline Audio Pack -->
         <section class="card-panel pf-card">
           <div class="pf-card-head">
@@ -362,6 +405,10 @@ if (core) {
             <button type="button" class="btn-secondary pf-btn-sm" id="pf-load-lexicon">📚 โหลดพจนานุกรม 10,969 คำ</button>
             <button type="button" class="btn-secondary pf-btn-sm" id="pf-refresh-storage">🔄 รีเฟรชสถานะ</button>
           </div>
+          <label class="m1-toggle-chip" style="margin-top:10px;display:inline-flex">
+            <input type="checkbox" id="pf-telemetry-toggle" ${localStorage.getItem('nihao-telemetry') !== 'off' ? 'checked' : ''}>
+            <span>ส่งข้อมูลประสิทธิภาพแบบไม่ระบุตัวตน เพื่อช่วยตรวจปัญหาเว็บ</span>
+          </label>
         </section>
 
         <!-- What's New Changelog -->
@@ -385,6 +432,7 @@ if (core) {
             `).join('')}
           </div>
         </section>
+        ` : ''}
       </div>
     `;
 
@@ -393,6 +441,9 @@ if (core) {
   }
 
   function bindEvents(host) {
+    host.querySelector('#pf-telemetry-toggle')?.addEventListener('change', (e) => {
+      try { localStorage.setItem('nihao-telemetry', e.target.checked ? 'on' : 'off'); } catch { /* ignore */ }
+    });
     // Display mode buttons
     host.querySelectorAll('[data-pf-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -402,9 +453,9 @@ if (core) {
     });
 
     // WOTD actions
-    host.querySelector('#pf-wotd-speak')?.addEventListener('click', () => {
-      const w = wotdCtrl.getTodayWord();
-      if (w) core.speak(w.hanzi);
+    host.querySelector('#pf-wotd-speak')?.addEventListener('click', (e) => {
+      const sayText = e.currentTarget.getAttribute('data-wotd-say') || wotdCtrl.getTodayWord()?.hanzi;
+      if (sayText) core.speak(sayText);
     });
     host.querySelector('#pf-wotd-share')?.addEventListener('click', () => {
       wotdCtrl.shareWordCard();

@@ -216,14 +216,38 @@ export function openCommandPalette(core) {
   const existing = document.getElementById('nihao-cmdk-modal');
   if (existing) { existing.remove(); return; }
   const esc = core?.escapeHtml || ((s) => String(s ?? ''));
-  const quickTabs = [
-    { id: 'ai-flagship-studio', label: '✨ AI Studio (Podcast · ภาพช่วยจำ · ข่าวจีน · แร็ป)' },
-    { id: 'panda-retention', label: '🎋 สวนแพนด้า · สปรินต์ 60 วิ · กล่องสุ่ม · พาสปอร์ต' },
-    { id: 'viral-chinese-lab', label: '🏮 ชื่อจีนมงคล · แชท WeChat · แกะเพลง · ใบเกียรติบัตร' },
-    { id: 'china-fun-hub', label: '🔮 เซียมซีจีน · สั่งอาหาร ¥100 · นักสืบ · การ์ดเอาตัวรอด' },
-    { id: 'vibe-focus-studio', label: '🎧 เพลงกู่เจิง Lo-Fi · Pomodoro · เปลี่ยนธีมโลกจีน' },
-    { id: 'settings-plus', label: '⚙️ ตั้งค่า & โหมดออฟไลน์' }
-  ];
+  const course = core?.activeCourse || 'zh';
+  const quickTabs = course === 'en'
+    ? [
+        { id: 'today', label: '🏠 English Today Hub (15-Minute Smart Session)' },
+        { id: 'lesson-path', label: '🗺️ English Skill Tree, Dictation & Grammar (CEFR A1–B1)' },
+        { id: 'speak-studio', label: '🎙️ Speaking, Roleplay & AI Writing Coach' },
+        { id: 'games-reading', label: '🎬 Dual-Subtitle Player, Smart Reader & Menu Snap' },
+        { id: 'mock', label: '🎓 IELTS / TOEIC Practice Hub' },
+        { id: 'arena', label: '⚔️ English Arena, Season Pass & Study Room' },
+        { id: 'classroom', label: '👩‍🏫 English Classroom & Teacher LMS' },
+        { id: 'settings-plus', label: '⚙️ Settings & Study Reminders' }
+      ]
+    : course === 'ja'
+      ? [
+          { id: 'today', label: '🏠 หน้าแรกภาษาญี่ปุ่น & ตารางคานะ 46×2' },
+          { id: 'lesson-path', label: '🗺️ เส้นทางบทเรียน JLPT N5–N4 & คำช่วยญี่ปุ่น' },
+          { id: 'speak-studio', label: '🎙️ ฝึกพูด Pitch Accent, Roleplay โตเกียว & แต่งประโยค' },
+          { id: 'copybook', label: '✍️ สมุดคัดฮิรางานะ คาตาคานะ & คันจิ (原稿用紙)' },
+          { id: 'games-reading', label: '🎬 คลิปซับญี่ปุ่น 2 ภาษา, แกะเพลง J-Pop & ถ่ายรูปเมนูญี่ปุ่น' },
+          { id: 'mock', label: '🎓 สนามสอบจำลอง JLPT N5–N4' },
+          { id: 'arena', label: '⚔️ ดวลศัพท์ญี่ปุ่น 1v1, ทัวร์นาเมนต์ & ห้องอ่านหนังสือสด' },
+          { id: 'classroom', label: '👩‍🏫 ห้องเรียนภาษาญี่ปุ่น & แดชบอร์ดครู' }
+        ]
+      : [
+          { id: 'today', label: '🏠 หน้าแรกวันนี้ (Unified Today Hub)' },
+          { id: 'ai-flagship-studio', label: '✨ AI Studio (Podcast · ภาพช่วยจำ · ข่าวจีน · แร็ป)' },
+          { id: 'panda-retention', label: '🎋 สวนแพนด้า · สปรินต์ 60 วิ · กล่องสุ่ม · พาสปอร์ต' },
+          { id: 'viral-chinese-lab', label: '🏮 ชื่อจีนมงคล · แชท WeChat · แกะเพลง · ใบเกียรติบัตร' },
+          { id: 'china-fun-hub', label: '🔮 เซียมซีจีน · สั่งอาหาร ¥100 · นักสืบ · การ์ดเอาตัวรอด' },
+          { id: 'vibe-focus-studio', label: '🎧 เพลงกู่เจิง Lo-Fi · Pomodoro · เปลี่ยนธีมโลกจีน' },
+          { id: 'settings-plus', label: '⚙️ ตั้งค่า & โหมดออฟไลน์' }
+        ];
 
   const modal = document.createElement('div');
   modal.id = 'nihao-cmdk-modal';

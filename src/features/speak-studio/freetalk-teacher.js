@@ -227,13 +227,26 @@ export function createAskTeacherController(core) {
     }
 
     if (!resObj) {
-      const lex = (await core.ensureLexiconLoaded?.().catch(() => null)) || core.lexicon || [];
-      resObj = searchOfflineTranslate(clean, lex, SHADOWING_SETS) || {
-        hz: '请问，这个用中文怎么说？',
-        py: 'Qǐngwèn, zhège yòng Zhōngwén zěnme shuō?',
-        th: 'ขอโทษนะ อันนี้ภาษาจีนพูดว่าอย่างไร?',
-        note: 'ไม่พบคำตรงกันในคลังออฟไลน์ — เข้าสู่ระบบเพื่อใช้ครู AI แปลประโยคภาษาไทยแบบเฉพาะเจาะจงได้ทันที'
-      };
+      const course = core?.activeCourse || 'zh';
+      if (course !== 'zh') {
+        const pack = core?.getActiveCourseData?.(course) || {};
+        const pool = [...(pack.phrases || []), ...(pack.vocab || [])];
+        const q = clean.toLowerCase();
+        const hit = pool.find((p) => String(p.th || '').toLowerCase().includes(q) || String(p.script || '').toLowerCase().includes(q));
+        resObj = hit
+          ? { hz: hit.script, py: hit.reading || '', th: hit.th || hit.en || '', note: 'ค้นพบจากคลังคำศัพท์และวลีประจำคอร์ส' }
+          : course === 'ja'
+            ? { hz: 'すみません、これはにほんごでなんといいますか？', py: 'Sumimasen, kore wa Nihongo de nan to iimasu ka?', th: 'ขอโทษครับ อันนี้ภาษาญี่ปุ่นพูดว่าอย่างไรครับ?', note: 'ประโยคช่วยชีวิตเมื่อต้องการถามคำศัพท์จากคนญี่ปุ่น' }
+            : { hz: 'Excuse me, how do you say this in English?', py: 'ɪkˈskjuːz miː, haʊ duː juː seɪ ðɪs ɪn ˈɪŋɡlɪʃ', th: 'ขอโทษครับ คำนี้ในภาษาอังกฤษพูดว่าอย่างไร?', note: 'เข้าสู่ระบบเพื่อใช้ AI Coach แปลประโยคเฉพาะเจาะจงได้ทันที' };
+      } else {
+        const lex = (await core.ensureLexiconLoaded?.().catch(() => null)) || core.lexicon || [];
+        resObj = searchOfflineTranslate(clean, lex, SHADOWING_SETS) || {
+          hz: '请问，这个用中文怎么说？',
+          py: 'Qǐngwèn, zhège yòng Zhōngwén zěnme shuō?',
+          th: 'ขอโทษนะ อันนี้ภาษาจีนพูดว่าอย่างไร?',
+          note: 'ไม่พบคำตรงกันในคลังออฟไลน์ — เข้าสู่ระบบเพื่อใช้ครู AI แปลประโยคภาษาไทยแบบเฉพาะเจาะจงได้ทันที'
+        };
+      }
     }
 
     state.result = resObj;
@@ -245,20 +258,28 @@ export function createAskTeacherController(core) {
   function render(host) {
     const esc = core.escapeHtml;
     const canMic = hasSpeechRecognition();
+    const course = core?.activeCourse || 'zh';
+    const langName = course === 'en' ? 'ภาษาอังกฤษ' : course === 'ja' ? 'ภาษาญี่ปุ่น' : 'ภาษาจีน';
+    const readingName = course === 'en' ? 'คำอ่าน/สำนวนธรรมชาติ' : course === 'ja' ? 'โรมันจิ' : 'พินอิน';
+    const sampleChips = course === 'en'
+      ? ['เลื่อนกำหนดส่ง', 'ห้องน้ำอยู่ที่ไหน', 'ขอแยกบิลได้ไหม', 'ช่วยอธิบายทีละขั้น']
+      : course === 'ja'
+        ? ['ขอชาเขียว', 'ห้องน้ำอยู่ที่ไหน', 'ราคาเท่าไร', 'ขอเช็กบิล']
+        : ['ไม่กินเผ็ด', 'ห้องน้ำอยู่ที่ไหน', 'ลดราคาหน่อยได้ไหม', 'ขอเช็คบิลด้วย'];
 
     host.innerHTML = `
       <div class="ss-card">
-        <h3 class="ss-title">🙋 ถามครู — "คำนี้ภาษาจีนพูดว่ายังไง?"</h3>
-        <p class="ss-muted">พิมพ์หรือพูดภาษาไทยที่อยากสื่อสาร ครูจะแปลเป็นภาษาจีนธรรมชาติพร้อมพินอิน แล้วให้คุณฝึกพูดตามทันที</p>
+        <h3 class="ss-title">🙋 ถามครู — "คำนี้${langName}พูดว่ายังไง?"</h3>
+        <p class="ss-muted">พิมพ์หรือพูดภาษาไทยที่อยากสื่อสาร ครูจะแปลเป็น${langName}ธรรมชาติพร้อม${readingName} แล้วให้คุณฝึกพูดตามทันที</p>
 
         <form class="ss-input-row" id="ss-at-form">
-          <input type="text" class="ss-input" id="ss-at-input" value="${esc(state.query)}" placeholder="เช่น ขอน้ำเปล่าไม่ใส่น้ำแข็ง / ลดราคาหน่อยได้ไหม" />
+          <input type="text" class="ss-input" id="ss-at-input" value="${esc(state.query)}" placeholder="พิมพ์ประโยคภาษาไทยที่ต้องการถามครู..." />
           ${canMic ? `<button type="button" class="btn-secondary" id="ss-at-mic-th">${state.listeningThai ? '⏹️ ฟังอยู่...' : '🎙️ พูดไทย'}</button>` : ''}
           <button type="submit" class="btn-primary" ${state.busy ? 'disabled' : ''}>${state.busy ? 'กำลังแปล...' : 'ถามครู'}</button>
         </form>
 
         <div class="ss-chip-row">
-          ${['ไม่กินเผ็ด', 'ห้องน้ำอยู่ที่ไหน', 'ลดราคาหน่อยได้ไหม', 'ขอเช็คบิลด้วย'].map((ex) => `
+          ${sampleChips.map((ex) => `
             <button type="button" class="ss-chip ss-at-ex" data-q="${esc(ex)}">${esc(ex)}</button>
           `).join('')}
         </div>
@@ -316,13 +337,19 @@ export function createAskTeacherController(core) {
 
     host.querySelector('#ss-at-practice')?.addEventListener('click', () => {
       if (state.listeningZh) { state.recCtrl?.stop(); return; }
+      const targetLang = core?.langAdapter?.bcp47 || 'zh-CN';
       state.recCtrl = startSpeechRecognition({
-        lang: 'zh-CN',
+        lang: targetLang,
         onStart: () => { state.listeningZh = true; render(host); },
         onResult: async (heard) => {
           state.listeningZh = false;
-          const map = await getCharPinyinMap(core);
-          state.pronResult = scorePronunciation(state.result.hz, state.result.py, heard, map);
+          if ((core?.activeCourse || 'zh') !== 'zh' && core?.ui?.scoreVoiceTranscript) {
+            const sc = core.ui.scoreVoiceTranscript(heard, state.result.hz, core.activeCourse);
+            state.pronResult = { score: sc.score, heard, items: [] };
+          } else {
+            const map = await getCharPinyinMap(core);
+            state.pronResult = scorePronunciation(state.result.hz, state.result.py, heard, map);
+          }
           if (state.pronResult.score >= 75) {
             core.playChime?.('ok');
             core.addXp(10, 'speak-ask-practice');

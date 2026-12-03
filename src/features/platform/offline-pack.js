@@ -70,6 +70,16 @@ export function initOfflinePack(core) {
   }
 
   function getAvailableDecks() {
+    const course = core.activeCourse || 'zh';
+    const pack = core.getActiveCourseData?.(course) || {};
+    if (course !== 'zh') {
+      const words = [...(pack.vocab || []), ...(pack.phrases || [])];
+      return [{
+        id: `${course}-today`,
+        label: `${course === 'en' ? 'English' : 'Japanese'} · ชุดเสียงวันนี้`,
+        items: buildAudioPackItems(words, 50)
+      }].filter((d) => d.items.length > 0);
+    }
     const allVocab = Array.isArray(core.allVocabWords) ? core.allVocabWords : [];
     const l2Words = Array.isArray(core.data?.L2?.HSK1_WORDS) ? core.data.L2.HSK1_WORDS : [];
     const hskSource = l2Words.length ? l2Words : allVocab;
@@ -181,7 +191,8 @@ export function initOfflinePack(core) {
 
     for (const text of items) {
       if (signal.aborted) break;
-      const url = `/api/tts?lang=${encodeURIComponent('zh-CN')}&text=${encodeURIComponent(text)}`;
+      const lang = core.langAdapter?.bcp47 || 'zh-CN';
+      const url = `/api/tts?lang=${encodeURIComponent(lang)}&text=${encodeURIComponent(text)}`;
       const existing = await cache.match(url);
       if (existing) {
         skipped++;

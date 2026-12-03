@@ -10,6 +10,35 @@ import {
   normalizeHanzi
 } from './logic.js';
 
+function normalizeLessonWord(word = {}, course = 'zh') {
+  const script = word.hz || word.script || word.word || word.text || '';
+  const reading = word.py || word.reading || word.romaji || '';
+  return {
+    ...word,
+    hz: script,
+    py: reading,
+    th: word.th || word.en || word.translation || '',
+    char: word.char || (course === 'zh' ? script : null),
+    emoji: word.emoji || (course === 'en' ? '🇬🇧' : course === 'ja' ? '🗾' : '🀄')
+  };
+}
+
+function normalizeLessonUnit(unit = {}, course = 'zh') {
+  return {
+    ...unit,
+    words: (unit.words || []).map((word) => normalizeLessonWord(word, course)),
+    sentences: (unit.sentences || []).map((sentence) => ({
+      ...sentence,
+      hz: sentence.hz || sentence.script || sentence.text || '',
+      py: sentence.py || sentence.reading || '',
+      th: sentence.th || sentence.en || '',
+      tokens: Array.isArray(sentence.tokens) && sentence.tokens.length
+        ? sentence.tokens
+        : String(sentence.hz || sentence.script || sentence.text || '').trim().split(/\s+/).filter(Boolean)
+    }))
+  };
+}
+
 /**
  * Deterministically build 10-12 mixed exercises for a lesson or checkpoint.
  * @param {object} unit
@@ -17,7 +46,9 @@ import {
  * @param {Array} allUnits
  * @param {boolean} hasHanziWriter
  */
-export function buildLessonExercises(unit, lesson, allUnits, hasHanziWriter = false) {
+export function buildLessonExercises(unit, lesson, allUnits, hasHanziWriter = false, course = 'zh') {
+  unit = normalizeLessonUnit(unit, course);
+  allUnits = (allUnits || []).map((item) => normalizeLessonUnit(item, course));
   const isCheckpoint = !lesson;
   const seedBase = isCheckpoint ? `cp:${unit.id}` : `ls:${lesson.id}`;
   const lessonIdx = isCheckpoint ? 0 : Math.max(0, unit.lessons.findIndex(l => l.id === lesson.id));
@@ -139,12 +170,61 @@ export function buildLessonExercises(unit, lesson, allUnits, hasHanziWriter = fa
   return exercises;
 }
 
+export function resolveNextLessonStep(unit, lesson, allUnits = [], progress = {}) {
+  if (!unit || !Array.isArray(allUnits) || !allUnits.length) return null;
+  const unitIdx = allUnits.findIndex((u) => u.id === unit.id);
+  const checkpoints = progress?.checkpoints || {};
+  const isCheckpoint = !lesson;
+
+  if (!isCheckpoint && Array.isArray(unit.lessons)) {
+    const lIdx = unit.lessons.findIndex((l) => l.id === lesson.id);
+    if (lIdx >= 0 && lIdx + 1 < unit.lessons.length) {
+      const nextLesson = unit.lessons[lIdx + 1];
+      return {
+        kind: 'lesson',
+        unit,
+        lesson: nextLesson,
+        label: `บทถัดไป: ${nextLesson.title}`
+      };
+    }
+    if (!checkpoints[unit.id]?.passed) {
+      return {
+        kind: 'checkpoint',
+        unit,
+        lesson: null,
+        label: `สอบ Checkpoint บทที่ ${unit.num}`
+      };
+    }
+  }
+
+  if (unitIdx >= 0 && unitIdx + 1 < allUnits.length) {
+    const nextUnit = allUnits[unitIdx + 1];
+    const firstLesson = nextUnit?.lessons?.[0] || null;
+    return {
+      kind: 'next-unit',
+      unit: nextUnit,
+      lesson: firstLesson,
+      label: `ขึ้นบทใหม่! บทที่ ${nextUnit.num}: ${nextUnit.title}`
+    };
+  }
+  return null;
+}
+
 /**
  * Render and run an interactive lesson or checkpoint inside `host`.
  */
-export function runLessonView(host, { core, unit, lesson, allUnits, onComplete, onExit }) {
+export function runLessonView(host, { core, unit, lesson, allUnits, onComplete, onNext, onExit }) {
   const isCheckpoint = !lesson;
-  const exercises = buildLessonExercises(unit, lesson, allUnits, Boolean(window.HanziWriter));
+  const activeCourse = core?.activeCourse || 'zh';
+  const adapter = core?.langAdapter;
+  const langLabel = adapter?.shortName?.th || (activeCourse === 'en' ? 'อังกฤษ' : activeCourse === 'ja' ? 'ญี่ปุ่น' : 'จีน');
+  const exercises = buildLessonExercises(
+    unit,
+    lesson,
+    allUnits,
+    activeCourse === 'zh' && Boolean(window.HanziWriter),
+    activeCourse
+  );
 
   let idx = 0;
   let score = 0;
@@ -186,14 +266,16 @@ export function runLessonView(host, { core, unit, lesson, allUnits, onComplete, 
       core.pandaSay?.(isCheckpoint ? `สุดยอด! ผ่านด่านทดสอบบทที่ ${unit.num} แล้ว 🎉` : `เก่งมาก! ได้ ${stars} ดาว (+${xp} XP)`);
     }
 
-    onComplete({
+    const completionMeta = onComplete({
       passed,
       stars,
       accuracy,
       pct,
       xp: passed ? xp : 0,
       isCheckpoint
-    });
+    }) || {};
+    const nextStep = passed ? completionMeta.nextStep : null;
+    const promotion = passed ? completionMeta.promotion : null;
 
     const starStr = '★'.repeat(stars) + '☆'.repeat(3 - stars);
     host.innerHTML = `
@@ -204,6 +286,12 @@ export function runLessonView(host, { core, unit, lesson, allUnits, onComplete, 
             ? (passed ? `ผ่าน Checkpoint บทที่ ${unit.num}!` : `ยังไม่ผ่านเกณฑ์ 80%`)
             : (passed ? 'จบบทเรียนเรียบร้อย!' : 'ลองฝึกอีกครั้งนะ')
         }</h2>
+        ${promotion?.nextRoute ? `
+          <div style="margin:8px auto 12px;padding:10px 14px;border-radius:12px;background:rgba(16,185,129,.11);border:1px solid rgba(16,185,129,.38);max-width:520px">
+            <strong style="color:#047857">🚀 เลื่อนระดับอัตโนมัติ: ${core.escapeHtml(promotion.nextRoute.levelBadge)} › ${core.escapeHtml(promotion.nextRoute.lessonTitle)}</strong>
+            <div class="lp-muted" style="font-size:12.5px;margin-top:3px">${core.escapeHtml(promotion.reason)}</div>
+          </div>
+        ` : ''}
         <div class="lp-end-stars" aria-label="${stars} จาก 3 ดาว">${starStr}</div>
         <div class="lp-end-stats">
           <div class="lp-stat-box"><span>ความแม่นยำ</span><strong>${pct}%</strong></div>
@@ -225,9 +313,16 @@ export function runLessonView(host, { core, unit, lesson, allUnits, onComplete, 
             </div>
           </div>
         ` : '<p class="lp-perfect-msg">ตอบถูกครบทุกข้อ ไม่มีจุดผิดพลาดเลย!</p>'}
-        <div class="lp-end-actions">
-          <button type="button" class="btn-secondary" data-action="retry">ทำอีกครั้ง</button>
-          <button type="button" class="btn-primary" data-action="back">กลับสู่เส้นทางบทเรียน</button>
+        <div class="lp-end-actions" style="flex-wrap:wrap;justify-content:center">
+          ${nextStep && typeof onNext === 'function' ? `
+            <button type="button" class="btn-primary ux-primary-cta" data-action="next">▶ ไปต่อทันที: ${core.escapeHtml(nextStep.label)}</button>
+            <button type="button" class="btn-secondary" data-action="today">🏠 กลับหน้า Today</button>
+            <button type="button" class="btn-secondary" data-action="back">ดูแผนที่บทเรียน</button>
+            <button type="button" class="btn-secondary" data-action="retry">ทำซ้ำ</button>
+          ` : `
+            <button type="button" class="btn-secondary" data-action="retry">ทำอีกครั้ง</button>
+            <button type="button" class="btn-primary" data-action="back">กลับสู่เส้นทางบทเรียน</button>
+          `}
         </div>
       </div>
     `;
@@ -235,8 +330,13 @@ export function runLessonView(host, { core, unit, lesson, allUnits, onComplete, 
     host.querySelectorAll('[data-speak]').forEach(btn => {
       btn.addEventListener('click', () => core.speak(btn.dataset.speak));
     });
+    host.querySelector('[data-action="next"]')?.addEventListener('click', () => onNext(nextStep));
+    host.querySelector('[data-action="today"]')?.addEventListener('click', () => {
+      onExit?.();
+      core.switchTab?.('today');
+    });
     host.querySelector('[data-action="retry"]')?.addEventListener('click', () => {
-      runLessonView(host, { core, unit, lesson, allUnits, onComplete, onExit });
+      runLessonView(host, { core, unit, lesson, allUnits, onComplete, onNext, onExit });
     });
     host.querySelector('[data-action="back"]')?.addEventListener('click', onExit);
   };
@@ -250,7 +350,7 @@ export function runLessonView(host, { core, unit, lesson, allUnits, onComplete, 
     answered = false;
     const ex = exercises[idx];
     const pct = Math.round((idx / exercises.length) * 100);
-    const title = isCheckpoint ? `🏆 Checkpoint บทที่ ${unit.num}: ${unit.title}` : `${lesson.emoji} ${lesson.title}`;
+    const title = isCheckpoint ? `🏆 Checkpoint บทที่ ${unit.num}: ${unit.title}` : `${lesson.emoji || (activeCourse === 'en' ? '🇬🇧' : activeCourse === 'ja' ? '🗾' : '📘')} ${lesson.title}`;
 
     host.innerHTML = `
       <div class="lp-runner">
@@ -314,9 +414,9 @@ export function runLessonView(host, { core, unit, lesson, allUnits, onComplete, 
     // --- Render each exercise type ---
     if (ex.type === 'emoji-choice') {
       body.innerHTML = `
-        <div class="lp-ex-label">เลือกรูปและคำศัพท์ภาษาจีนที่ตรงกับภาพ</div>
+        <div class="lp-ex-label">เลือกคำศัพท์ภาษา${langLabel}ที่ตรงกับความหมาย</div>
         <div class="lp-emoji-stage">
-          <div class="lp-emoji-big">${ex.word.emoji || '🀄'}</div>
+          <div class="lp-emoji-big">${ex.word.emoji || (activeCourse === 'en' ? '🇬🇧' : activeCourse === 'ja' ? '🗾' : '🀄')}</div>
           <div class="lp-emoji-hint">${core.escapeHtml(ex.word.th)}</div>
         </div>
         <div class="lp-choice-grid">
@@ -366,7 +466,7 @@ export function runLessonView(host, { core, unit, lesson, allUnits, onComplete, 
       });
     } else if (ex.type === 'zh-to-th') {
       body.innerHTML = `
-        <div class="lp-ex-label">คำภาษาจีนนี้แปลว่าอะไร?</div>
+        <div class="lp-ex-label">คำภาษา${langLabel}นี้แปลว่าอะไร?</div>
         <div class="lp-prompt-card">
           <div class="lp-prompt-hz">${core.escapeHtml(ex.word.hz)}</div>
           <div class="lp-prompt-py">${core.escapeHtml(ex.word.py)}</div>
@@ -392,7 +492,7 @@ export function runLessonView(host, { core, unit, lesson, allUnits, onComplete, 
       });
     } else if (ex.type === 'th-to-zh') {
       body.innerHTML = `
-        <div class="lp-ex-label">เลือกภาษาจีนที่ตรงกับความหมาย</div>
+        <div class="lp-ex-label">เลือกภาษา${langLabel}ที่ตรงกับความหมาย</div>
         <div class="lp-prompt-card">
           <div class="lp-prompt-th">${core.escapeHtml(ex.word.th)}</div>
         </div>
@@ -420,7 +520,7 @@ export function runLessonView(host, { core, unit, lesson, allUnits, onComplete, 
       const renderTiles = () => {
         const selectedIds = new Set(selected.map(t => t.id));
         body.innerHTML = `
-          <div class="lp-ex-label">แตะเรียงคำให้เป็นประโยคภาษาจีนที่ถูกต้อง</div>
+          <div class="lp-ex-label">แตะเรียงคำให้เป็นประโยคภาษา${langLabel}ที่ถูกต้อง</div>
           <div class="lp-prompt-card">
             <div class="lp-prompt-th">${core.escapeHtml(ex.sentence.th)}</div>
           </div>
@@ -461,9 +561,11 @@ export function runLessonView(host, { core, unit, lesson, allUnits, onComplete, 
           renderTiles();
         });
         body.querySelector('[data-check]')?.addEventListener('click', () => {
-          const userStr = selected.map(t => t.text).join('');
-          const targetStr = ex.sentence.tokens.join('');
-          const ok = userStr === targetStr;
+          const joiner = activeCourse === 'en' ? ' ' : '';
+          const normSent = (arr) => arr.join(joiner).replace(/\s+/g, ' ').replace(/[.!?。！？]/g, '').trim().toLowerCase();
+          const ok = activeCourse === 'zh'
+            ? selected.map(t => t.text).join('') === ex.sentence.tokens.join('')
+            : normSent(selected.map(t => t.text)) === normSent(ex.sentence.tokens);
           core.speak(ex.sentence.hz);
           finishStep({
             ok,
@@ -482,7 +584,7 @@ export function runLessonView(host, { core, unit, lesson, allUnits, onComplete, 
 
       const renderMatch = () => {
         body.innerHTML = `
-          <div class="lp-ex-label">จับคู่คำภาษาจีนกับความหมายภาษาไทย (${matched.size}/${ex.pairs.length})</div>
+          <div class="lp-ex-label">จับคู่คำภาษา${langLabel}กับความหมายภาษาไทย (${matched.size}/${ex.pairs.length})</div>
           <div class="lp-match-grid">
             <div class="lp-match-col">
               ${ex.leftOrder.map(w => `
@@ -538,7 +640,9 @@ export function runLessonView(host, { core, unit, lesson, allUnits, onComplete, 
       };
       renderMatch();
     } else if (ex.type === 'fill-blank') {
-      const displayTokens = ex.sentence.tokens.map((t, i) => (i === ex.blankIdx ? ' ____ ' : t)).join('');
+      const displayTokens = ex.sentence.tokens
+        .map((t, i) => (i === ex.blankIdx ? ' ____ ' : t))
+        .join(activeCourse === 'en' ? ' ' : '');
       body.innerHTML = `
         <div class="lp-ex-label">เติมคำที่หายไปในประโยค</div>
         <div class="lp-prompt-card">
@@ -570,15 +674,25 @@ export function runLessonView(host, { core, unit, lesson, allUnits, onComplete, 
         });
       });
     } else if (ex.type === 'type-pinyin') {
+      const typeLabel = activeCourse === 'en'
+        ? 'พิมพ์สะกดคำศัพท์ภาษาอังกฤษให้ถูกต้อง'
+        : activeCourse === 'ja'
+          ? 'พิมพ์โรมันจิ (เช่น tabemasu) หรือฮิรางานะ/คันจิ'
+          : 'พิมพ์พินอิน (เช่น ni3hao3 หรือ nǐ hǎo) หรืออักษรจีน';
+      const typePlaceholder = activeCourse === 'en'
+        ? 'Type the English word...'
+        : activeCourse === 'ja'
+          ? 'พิมพ์ romaji หรือ คานะ...'
+          : 'พิมพ์พินอิน เช่น ni3hao3...';
       body.innerHTML = `
-        <div class="lp-ex-label">พิมพ์พินอิน (เช่น ni3hao3 หรือ nǐ hǎo) หรืออักษรจีน</div>
+        <div class="lp-ex-label">${typeLabel}</div>
         <div class="lp-prompt-card">
-          <div class="lp-prompt-hz">${core.escapeHtml(ex.word.hz)}</div>
+          <div class="lp-prompt-hz">${core.escapeHtml(activeCourse === 'en' ? '🔤' : ex.word.hz)}</div>
           <div class="lp-prompt-th">${core.escapeHtml(ex.word.th)}</div>
           <button type="button" class="lp-icon-btn" data-play aria-label="ฟังเสียง">🔊</button>
         </div>
         <form class="lp-input-form" data-form>
-          <input type="text" class="lp-text-input" placeholder="พิมพ์พินอิน เช่น ni3hao3..." autocomplete="off" autocapitalize="none" spellcheck="false" />
+          <input type="text" class="lp-text-input" placeholder="${typePlaceholder}" autocomplete="off" autocapitalize="none" spellcheck="false" />
           <button type="submit" class="btn-primary">ตรวจ</button>
         </form>
       `;
@@ -588,12 +702,22 @@ export function runLessonView(host, { core, unit, lesson, allUnits, onComplete, 
       body.querySelector('[data-form]')?.addEventListener('submit', e => {
         e.preventDefault();
         if (answered) return;
-        const res = gradeDictationAnswer(input.value, ex.word);
-        const ok = res.status === 'exact' || res.status === 'partial';
+        let ok = false;
+        let partial = false;
+        if (activeCourse === 'zh') {
+          const res = gradeDictationAnswer(input.value, ex.word);
+          ok = res.status === 'exact' || res.status === 'partial';
+          partial = res.status === 'partial';
+        } else if (adapter?.isReadingMatch) {
+          ok = adapter.isReadingMatch(input.value, ex.word.py || ex.word.hz) ||
+               adapter.normalizeScript?.(input.value) === adapter.normalizeScript?.(ex.word.hz);
+        } else {
+          ok = String(input.value || '').trim().toLowerCase() === String(ex.word.hz || '').trim().toLowerCase();
+        }
         core.speak(ex.word.hz);
         finishStep({
           ok,
-          partial: res.status === 'partial',
+          partial,
           correctHz: ex.word.hz,
           correctPy: ex.word.py,
           correctTh: ex.word.th,
@@ -603,7 +727,7 @@ export function runLessonView(host, { core, unit, lesson, allUnits, onComplete, 
     } else if (ex.type === 'speak-it') {
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       body.innerHTML = `
-        <div class="lp-ex-label">ฝึกออกเสียงภาษาจีน</div>
+        <div class="lp-ex-label">ฝึกออกเสียงภาษา${langLabel}</div>
         <div class="lp-prompt-card">
           <div class="lp-prompt-hz">${core.escapeHtml(ex.word.hz)}</div>
           <div class="lp-prompt-py">${core.escapeHtml(ex.word.py)}</div>
@@ -635,14 +759,17 @@ export function runLessonView(host, { core, unit, lesson, allUnits, onComplete, 
         try {
           const rec = new SR();
           activeRecognition = rec;
-          rec.lang = 'zh-CN';
+          rec.lang = adapter?.bcp47 || 'zh-CN';
           rec.interimResults = false;
           rec.maxAlternatives = 3;
-          statusEl.textContent = 'กำลังฟัง... พูดได้เลยครับ';
+          statusEl.textContent = `กำลังฟังภาษา${langLabel}... พูดได้เลยครับ`;
           rec.onresult = (ev) => {
             const transcripts = Array.from(ev.results[0] || []).map(r => r.transcript);
-            const targetNorm = normalizeHanzi(ex.word.hz);
-            const matched = transcripts.some(t => normalizeHanzi(t).includes(targetNorm) || targetNorm.includes(normalizeHanzi(t)));
+            const normFn = (s) => activeCourse === 'zh'
+              ? normalizeHanzi(s)
+              : (adapter?.normalizeScript?.(s) || String(s || '').toLowerCase().replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9faf]/g, ''));
+            const targetNorm = normFn(ex.word.hz);
+            const matched = Boolean(targetNorm) && transcripts.some(t => normFn(t).includes(targetNorm) || targetNorm.includes(normFn(t)));
             statusEl.textContent = `ได้ยินว่า: "${transcripts[0] || ''}"`;
             finishStep({
               ok: matched,

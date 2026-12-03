@@ -375,6 +375,11 @@ export function createShadowingController(core) {
     const esc = core.escapeHtml;
     const list = getFiltered();
     const item = list[state.idx % list.length] || SHADOWING_SETS[0];
+    core.preloadSpeech?.([
+      item?.hz,
+      list[(state.idx + 1) % list.length]?.hz,
+      list[(state.idx + 2) % list.length]?.hz
+    ]);
     const itemTones = splitPinyinSyllables(item.py).map((s) => extractToneNumber(s));
     const canMic = hasSpeechRecognition();
 

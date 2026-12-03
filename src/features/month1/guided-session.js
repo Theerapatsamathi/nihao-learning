@@ -18,7 +18,7 @@ import { scorePronunciation } from '../speak-studio/scoring.js';
 import { colorizePinyin, renderLiveScoreHud, renderMicWaveHtml } from './ux-utils.js';
 
 const BEGINNER_TABS = new Set([
-  'today', 'month1', 'analytics', 'beijing', 'copybook', 'arena', 'plan', 'lesson-path', 'writing', 'vocab', 'games-reading', 'speak-studio', 'settings-plus'
+  'today', 'month1', 'analytics', 'beijing', 'copybook', 'arena', 'plan', 'lesson-path', 'writing', 'vocab', 'games-reading', 'speak-studio', 'chart', 'mock', 'settings-plus'
 ]);
 
 export function applyBeginnerMode(core) {
@@ -712,6 +712,11 @@ export function renderGuidedRunner(core, host, onDone, opts = {}) {
 
   const intensityLv = Number(core.getExt('month1')?.intensity) || 1;
   const session = buildGuidedSession(day, core.state.progress.mistakes || [], { intensity: intensityLv });
+  core.preloadSpeech?.([
+    ...session.warmup.map((w) => w.hz),
+    ...session.toneFocus.slice(0, 3).map((t) => t.hz),
+    ...session.speakItems.slice(0, 3).map((s) => s.hz)
+  ]);
   let step = 0; // 0: closed-book warmup recall, 1: tone pairs, 2: speak 5 + mic practice, 3: 95% mastery exam
   const checkedWarmup = new Set();
   const listenedTones = new Set();

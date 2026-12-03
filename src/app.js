@@ -1,6 +1,29 @@
 import * as NetlifyAuthMod from '@netlify/identity';
 import { computeNextSm2, computeNextFsrs, computeRetrievability, selectBedtimeDeck, computeSrsRetention } from './modules/srs-sm2.js';
-import { mergeCloudProgressData } from './modules/progress-merge.js';
+import { initPerformanceMonitor } from './core/performance-monitor.js';
+import { createProgressSyncQueue } from './core/sync-queue.js';
+import { createCloudSync } from './core/cloud-sync.js';
+import { createTabRouter } from './core/tab-router.js';
+import { createChime } from './core/audio.js';
+import { createProgressStore, getCourseProgress, syncRootToCourseSlot } from './core/progress-store.js';
+import { createTtsCache } from './core/tts-cache.js';
+import { postStreamingAiJson } from './core/ai-stream.js';
+import { normalizeCourseId, normalizeLexeme, getScript, getReading, getMeaning } from './core/lexeme.js';
+import { getLanguageAdapter, listLanguageAdapters } from './languages/registry.js';
+import { t as translateKey } from './locales/index.js';
+import {
+  registerCoursePack,
+  registerCourseLoader,
+  ensureCoursePackLoaded,
+  getCoursePack
+} from './core/course-data.js';
+import * as SharedUi from './ui/index.js';
+import { buildAdaptivePlan, summarizeSkillAttempts } from './core/adaptive-engine.js';
+import { getPronunciationCoach } from './core/pronunciation-coach.js';
+import { buildCourseDay, evaluateCourseMastery, computeCourseWeaknesses, getCourseMissionPack } from './core/course-parity.js';
+import { build90DayCurriculum, summarizeCourseLearning, getCourseExamPlan } from './core/learning-os.js';
+import { LEARNING_OS_WAVES, validateCourseStudioPack, buildSkillGraph, scheduleAdaptiveFsrs, gradePronunciationAttempt, buildMissionWorld, buildCertification, buildLearningOsSnapshot, makeLearningEvent } from './core/learning-os-v3.js';
+import { getEnglishExamQuestions } from './languages/en/exam-bank.js';
 if (typeof window !== 'undefined') {
   window.NetlifyAuth = NetlifyAuthMod;
 }
@@ -37,6 +60,7 @@ if (typeof window !== 'undefined') {
     return lexiconLoadPromise;
   }
   const STORAGE_KEY = 'nihao-level1-v2';
+  const progressSyncQueue = createProgressSyncQueue();
 
   const DAILY_PASS_SCORE = 10; // Requires >= 95% Daily Mastery Gate to pass a day
 
@@ -53,7 +77,6 @@ if (typeof window !== 'undefined') {
   let sfxEnabled = (() => {
     try { return localStorage.getItem('nihao-sfx') !== 'off'; } catch { return true; }
   })();
-  let audioCtx = null;
 
   // ---- Feature plugin event bus (used by src/features/*) ----
   const coreBus = new EventTarget();
@@ -61,44 +84,7 @@ if (typeof window !== 'undefined') {
     try { coreBus.dispatchEvent(new CustomEvent(name, { detail })); } catch { /* ignore */ }
   }
 
-  function playChime(type, noEvent = false) {
-    if (!noEvent && type === 'ok') emitCore('answer', { correct: true });
-    else if (!noEvent && type === 'err') emitCore('answer', { correct: false });
-    if (!sfxEnabled) return;
-    try {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      if (!audioCtx) audioCtx = new Ctx();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-
-      const now = audioCtx.currentTime;
-      const playTone = (freq, start, dur, vol = 0.06) => {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, start);
-        gain.gain.setValueAtTime(0.0001, start);
-        gain.gain.exponentialRampToValueAtTime(vol, start + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start(start);
-        osc.stop(start + dur + 0.02);
-      };
-
-      if (type === 'ok') {
-        playTone(587.33, now, 0.12, 0.055);
-        playTone(880, now + 0.07, 0.18, 0.06);
-      } else if (type === 'err') {
-        playTone(260, now, 0.16, 0.05);
-        if (typeof pandaReact === 'function') pandaReact('encourage');
-      } else if (type === 'levelup') {
-        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => playTone(f, now + i * 0.08, 0.24, 0.07));
-      }
-    } catch {
-      // Ignore audio errors
-    }
-  }
+  const playChime = createChime({ emit: emitCore, isEnabled: () => sfxEnabled, pandaReact: (...args) => pandaReact?.(...args) });
 
   function showToast(text, ptsText = '', isLevelUp = false) {
     const host = document.getElementById('toast-container');
@@ -110,8 +96,11 @@ if (typeof window !== 'undefined') {
     setTimeout(() => el.remove(), 2600);
   }
 
+  const progressStore = createProgressStore({ storageKey: STORAGE_KEY, todayKey });
+  const { ensureTodayDaily } = progressStore;
+
   // ---- State ----
-  const initialProgress = loadProgress();
+  const initialProgress = progressStore.load();
   const firstUnpassedDay = (PLAN.find(d => (initialProgress.dayScores[d.day] || 0) < DAILY_PASS_SCORE) || PLAN[0]).day;
 
   const state = {
@@ -258,58 +247,6 @@ if (typeof window !== 'undefined') {
     progress: initialProgress
   };
 
-  function ensureTodayDaily(p) {
-    const tk = todayKey();
-    if (!p.daily || p.daily.date !== tk) {
-      p.daily = { date: tk, drills: 0, writes: 0, srs: 0, claimed: [] };
-    }
-    return p.daily;
-  }
-
-  function loadProgress() {
-    try {
-      const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || localStorage.getItem('nihao-level1-v1') || '{}');
-      const p = {
-        initials: Array.isArray(raw.initials) ? raw.initials : [],
-        finals: Array.isArray(raw.finals) ? raw.finals : [],
-        writing: Array.isArray(raw.writing) ? raw.writing : [],
-        dayScores: raw.dayScores && typeof raw.dayScores === 'object' ? raw.dayScores : {},
-        dayChecks: raw.dayChecks && typeof raw.dayChecks === 'object' ? raw.dayChecks : {},
-        drillCorrect: Number.isInteger(raw.drillCorrect) ? raw.drillCorrect : 0,
-        bestQuiz: Number.isInteger(raw.bestQuiz) ? raw.bestQuiz : null,
-        activity: raw.activity && typeof raw.activity === 'object' ? raw.activity : {},
-        daily: raw.daily && typeof raw.daily === 'object' ? raw.daily : null,
-        bonusXp: Number.isInteger(raw.bonusXp) ? raw.bonusXp : 0,
-        mistakes: Array.isArray(raw.mistakes) ? raw.mistakes : [],
-        srs: raw.srs && typeof raw.srs === 'object' ? raw.srs : {},
-        speedBest: Number.isInteger(raw.speedBest) ? raw.speedBest : 0,
-        rainBest: Number.isInteger(raw.rainBest) ? raw.rainBest : 0,
-        ownedItems: Array.isArray(raw.ownedItems) ? raw.ownedItems : [],
-        equipped: raw.equipped && typeof raw.equipped === 'object' ? raw.equipped : {},
-        spentCoins: Number.isInteger(raw.spentCoins) ? raw.spentCoins : 0,
-        vocabLearned: raw.vocabLearned && typeof raw.vocabLearned === 'object' ? raw.vocabLearned : {},
-        vocabGoal: Number.isInteger(raw.vocabGoal) && raw.vocabGoal >= 10 ? raw.vocabGoal : 100,
-        vocabMilestones: raw.vocabMilestones && typeof raw.vocabMilestones === 'object' ? raw.vocabMilestones : {},
-        vocabMistakes: Array.isArray(raw.vocabMistakes) ? raw.vocabMistakes : [],
-        vocabQuizCount: Number.isInteger(raw.vocabQuizCount) ? raw.vocabQuizCount : 0,
-        vocabSrs: raw.vocabSrs && typeof raw.vocabSrs === 'object' ? raw.vocabSrs : {},
-        vocabMatchBest: Number.isInteger(raw.vocabMatchBest) ? raw.vocabMatchBest : 0,
-        vocabRainBest: Number.isInteger(raw.vocabRainBest) ? raw.vocabRainBest : 0,
-        vocabStarred: Array.isArray(raw.vocabStarred) ? raw.vocabStarred : [],
-        vocabNotes: raw.vocabNotes && typeof raw.vocabNotes === 'object' ? raw.vocabNotes : {},
-        streakFreezes: Number.isInteger(raw.streakFreezes) && raw.streakFreezes >= 0 ? raw.streakFreezes : 0,
-        frozenDays: Array.isArray(raw.frozenDays) ? raw.frozenDays : [],
-        ext: raw.ext && typeof raw.ext === 'object' && !Array.isArray(raw.ext) ? raw.ext : {}
-      };
-      ensureTodayDaily(p);
-      return p;
-    } catch {
-      const p = { initials: [], finals: [], writing: [], dayScores: {}, dayChecks: {}, drillCorrect: 0, bestQuiz: null, activity: {}, daily: null, bonusXp: 0, mistakes: [], srs: {}, speedBest: 0, rainBest: 0, ownedItems: [], equipped: {}, spentCoins: 0, vocabLearned: {}, vocabGoal: 100, vocabMilestones: {}, vocabMistakes: [], vocabQuizCount: 0, vocabSrs: {}, vocabMatchBest: 0, vocabRainBest: 0, vocabStarred: [], vocabNotes: {}, streakFreezes: 0, frozenDays: [], ext: {} };
-      ensureTodayDaily(p);
-      return p;
-    }
-  }
-
   let lastKnownXp = null;
   let lastKnownLevel = null;
 
@@ -330,14 +267,30 @@ if (typeof window !== 'undefined') {
     if (list.length > 30) list.shift();
   }
 
+  let progressSaveTimer = null;
+  function flushPendingProgress() {
+    if (progressSaveTimer) {
+      clearTimeout(progressSaveTimer);
+      progressSaveTimer = null;
+    }
+    progressStore.persist(state.progress);
+  }
+  function scheduleProgressPersist(delayMs = 360) {
+    if (progressSaveTimer) clearTimeout(progressSaveTimer);
+    progressSaveTimer = setTimeout(() => {
+      progressSaveTimer = null;
+      progressStore.persist(state.progress);
+    }, delayMs);
+  }
+  window.addEventListener('pagehide', flushPendingProgress);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushPendingProgress();
+  });
+
   function saveProgress(reason = '') {
     logActivity(1);
     const stats = computeGameStats();
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.progress));
-    } catch {
-      // Ignore storage quota errors
-    }
+    scheduleProgressPersist(360);
     emitCore('progress', { reason, xp: stats.xp, xpGained: lastKnownXp !== null ? Math.max(0, stats.xp - lastKnownXp) : 0, level: stats.level });
     if (lastKnownXp !== null && stats.xp > lastKnownXp) {
       const diff = stats.xp - lastKnownXp;
@@ -357,12 +310,14 @@ if (typeof window !== 'undefined') {
     scheduleCloudSync();
   }
 
-  // ---- Speech Synthesis Engine (/api/tts primary + Web Speech fallback) ----
+  // ---- Speech Synthesis Engine (/api/tts primary + Web Speech fallback for ZH / EN / JA / TH) ----
   let zhVoice = null;
+  let enVoice = null;
+  let jaVoice = null;
   let thVoice = null;
   let currentAudio = null;
   let speakSeq = 0;
-  const ttsBlobCache = new Map();
+  const ttsCache = createTtsCache();
 
   function pickZhVoice() {
     if (!('speechSynthesis' in window)) return;
@@ -372,10 +327,27 @@ if (typeof window !== 'undefined') {
       voices.find(v => v.lang === 'zh-CN') ||
       voices.find(v => v.lang && v.lang.toLowerCase().startsWith('zh')) ||
       null;
+    enVoice =
+      voices.find(v => /^en-(US|GB)$/i.test(v.lang) && /Google|Microsoft|Jenny|Aria|Samantha|Daniel/i.test(v.name)) ||
+      voices.find(v => v.lang && v.lang.toLowerCase().startsWith('en')) ||
+      null;
+    jaVoice =
+      voices.find(v => v.lang === 'ja-JP' && /Google|Microsoft|Nanami|Kyoko|Otoya/i.test(v.name)) ||
+      voices.find(v => v.lang && v.lang.toLowerCase().startsWith('ja')) ||
+      null;
     thVoice =
       voices.find(v => v.lang === 'th-TH' && /Google|Microsoft|Premwadee|Niwat/i.test(v.name)) ||
       voices.find(v => v.lang && v.lang.toLowerCase().startsWith('th')) ||
       null;
+  }
+
+  function pickWebVoiceForLang(bcp47 = 'zh-CN') {
+    if (!zhVoice && !enVoice && !jaVoice && !thVoice) pickZhVoice();
+    const lc = String(bcp47 || 'zh-CN').toLowerCase();
+    if (lc.startsWith('en')) return enVoice;
+    if (lc.startsWith('ja')) return jaVoice;
+    if (lc.startsWith('th')) return thVoice;
+    return zhVoice;
   }
 
   if ('speechSynthesis' in window) {
@@ -414,30 +386,10 @@ if (typeof window !== 'undefined') {
     }
   }
 
-  let serverTtsDisabled = false;
-
-  async function getTtsBlobUrl(text, lang) {
-    if (serverTtsDisabled) throw new Error('Server TTS disabled');
-    const key = `${lang}::${text}`;
-    if (ttsBlobCache.has(key)) return ttsBlobCache.get(key);
-    const url = `/api/tts?lang=${encodeURIComponent(lang)}&text=${encodeURIComponent(text)}`;
-    const res = await fetch(url, { credentials: 'same-origin' });
-    if (res.status === 501) {
-      serverTtsDisabled = true;
-      throw new Error('TTS provider not configured');
-    }
-    if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
-    const blob = await res.blob();
-    if (!blob || blob.size < 200) throw new Error('Empty TTS audio');
-    const objUrl = URL.createObjectURL(blob);
-    if (ttsBlobCache.size >= 200) {
-      const oldestKey = ttsBlobCache.keys().next().value;
-      const oldUrl = ttsBlobCache.get(oldestKey);
-      ttsBlobCache.delete(oldestKey);
-      try { URL.revokeObjectURL(oldUrl); } catch { /* ignore */ }
-    }
-    ttsBlobCache.set(key, objUrl);
-    return objUrl;
+  const getTtsBlobUrl = (text, lang) => ttsCache.getBlobUrl(text, lang);
+  function preloadSpeech(texts, lang = 'zh-CN') {
+    if (IS_IOS_DEVICE) return;
+    ttsCache.preload(texts, lang);
   }
 
   function playServerTts(text, lang, rate, seq, onEnd, onFail) {
@@ -514,34 +466,36 @@ if (typeof window !== 'undefined') {
     else setTimeout(run, 30);
   }
 
-  function speak(text, onEnd) {
+  function speak(text, onEnd, explicitLang, rate = state.rate) {
     const clean = String(text || '').trim();
     if (!clean) {
       if (onEnd) onEnd();
       return;
     }
+    const activeAdapter = getLanguageAdapter(explicitLang || state.progress?.activeCourse || 'zh');
+    const targetBcp47 = explicitLang && String(explicitLang).includes('-') ? String(explicitLang) : activeAdapter.ttsLang;
+    const webVoice = pickWebVoiceForLang(targetBcp47);
     stopSpeech();
     const seq = speakSeq;
-    if (!zhVoice) pickZhVoice();
 
     // iOS/iPadOS Safari requires synchronous Web Speech inside user tap gesture
     if (IS_IOS_DEVICE) {
-      speakViaWebSpeech(clean, 'zh-CN', state.rate, zhVoice, seq, onEnd, () => {
+      speakViaWebSpeech(clean, targetBcp47, rate, webVoice, seq, onEnd, () => {
         if (onEnd) onEnd();
       }, true);
       return;
     }
 
-    // Primary on local Node server: /api/tts MP3
+    // Primary on local/Cloud server: /api/tts MP3
     // Fallback: Web Speech API if offline or opened via file://
-    playServerTts(clean, 'zh-CN', state.rate, seq, onEnd, () => {
+    playServerTts(clean, targetBcp47, rate, seq, onEnd, () => {
       if ('speechSynthesis' in window) {
-        speakViaWebSpeech(clean, 'zh-CN', state.rate, zhVoice, seq, onEnd, () => {
-          showAudioNotice('ไม่สามารถเล่นเสียงภาษาจีนได้ กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ต หรือติดตั้งเสียงภาษาจีน (zh-CN) บนอุปกรณ์');
+        speakViaWebSpeech(clean, targetBcp47, rate, webVoice, seq, onEnd, () => {
+          showAudioNotice(translateKey('audio.unavailable', { course: activeAdapter.name.th }, document.documentElement.dataset.lang || 'th'));
           if (onEnd) onEnd();
         });
       } else {
-        showAudioNotice('ไม่สามารถเล่นเสียงภาษาจีนได้ กรุณาเปิดผ่าน http://127.0.0.1:5173 และตรวจสอบการเชื่อมต่ออินเทอร์เน็ต');
+        showAudioNotice(translateKey('audio.unavailable', { course: activeAdapter.name.th }, document.documentElement.dataset.lang || 'th'));
         if (onEnd) onEnd();
       }
     });
@@ -756,9 +710,18 @@ if (typeof window !== 'undefined') {
 
     const navVocab = document.getElementById('nav-vocab-badge');
     if (navVocab) {
-      const todayCount = getVocabTodayCount();
-      const goal = state.progress.vocabGoal || 100;
-      navVocab.textContent = todayCount >= goal ? `${todayCount} ✓` : `${todayCount}/${goal}`;
+      const cid = getActiveCourseId();
+      if (cid !== 'zh') {
+        const pack = getCoursePack(cid);
+        const extKey = cid === 'ja' ? 'japanese-vocab' : 'english-vocab';
+        const learned = (getExt(extKey)?.learned || []).length;
+        const total = (pack.vocab?.length || 0) + (pack.phrases?.length || 0);
+        navVocab.textContent = total ? `${learned}/${total}` : (cid === 'ja' ? 'JLPT' : 'CEFR');
+      } else {
+        const todayCount = getVocabTodayCount();
+        const goal = state.progress.vocabGoal || 100;
+        navVocab.textContent = todayCount >= goal ? `${todayCount} ✓` : `${todayCount}/${goal}`;
+      }
     }
 
     if (state.activeTab === 'profile') {
@@ -771,48 +734,15 @@ if (typeof window !== 'undefined') {
     document.getElementById('sidebar')?.classList.remove('open');
     document.getElementById('sidebar-backdrop')?.classList.remove('open');
   }
-
-  function switchTab(tabId) {
-    if (state.activeTab === 'vocab' && tabId !== 'vocab') {
-      stopVocabAutoPlay();
-      stopVocabGameTimers();
-      stopVocabPodcast();
-    }
-    state.activeTab = tabId;
-    document.querySelectorAll('.nav-link').forEach(btn => {
-      const active = btn.dataset.tab === tabId;
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-selected', String(active));
-    });
-    document.querySelectorAll('.tab-panel').forEach(panel => {
-      panel.classList.toggle('active', panel.id === 'tab-' + tabId);
-    });
-    closeMobileSidebar();
-    document.querySelector('.main-content')?.scrollTo({ top: 0, behavior: 'smooth' });
-    if (tabId === 'writing') {
-      loadWritingCharacter();
-    } else if (tabId === 'profile') {
-      renderProfilePage();
-    } else if (tabId === 'srs') {
-      renderSrsPage();
-    } else if (tabId === 'speed') {
-      renderSpeedGame();
-    } else if (tabId === 'level2') {
-      renderLevel2Page();
-    } else if (tabId === 'tutor') {
-      renderTutorPage();
-    } else if (tabId === 'mock') {
-      renderMockExamPage();
-    } else if (tabId === 'vocab') {
-      renderVocab();
-    } else if (featureTabs.has(tabId)) {
-      try { featureTabs.get(tabId).render(document.getElementById('feature-host-' + tabId)); } catch (err) { console.error('[feature]', tabId, err); }
-    }
-    emitCore('tab', { tabId });
-  }
-
   // Registry for plugin tabs (populated via NihaoCore.registerTab)
   const featureTabs = new Map();
+  const switchTab = createTabRouter({
+    state, featureTabs, emit: emitCore, closeMobileSidebar,
+    stopVocabAutoPlay, stopVocabGameTimers, stopVocabPodcast,
+    stopSpeedTimer, stopHanziRain, loadWritingCharacter,
+    renderProfilePage, renderSrsPage, renderSpeedGame, renderLevel2Page,
+    renderTutorPage, renderMockExamPage, renderVocab
+  });
 
   // ---- ARTICULATION ANATOMY SVG (Phase 1) ----
   function renderArticulationSVG(groupId, aspirated) {
@@ -2314,7 +2244,16 @@ if (typeof window !== 'undefined') {
 
     const navVocab = document.getElementById('nav-vocab-badge');
     if (navVocab) {
-      navVocab.textContent = todayCount >= goal ? `${todayCount} ✓` : `${todayCount}/${goal}`;
+      const cid = getActiveCourseId();
+      if (cid !== 'zh') {
+        const pack = getCoursePack(cid);
+        const extKey = cid === 'ja' ? 'japanese-vocab' : 'english-vocab';
+        const learned = (getExt(extKey)?.learned || []).length;
+        const total = (pack.vocab?.length || 0) + (pack.phrases?.length || 0);
+        navVocab.textContent = total ? `${learned}/${total}` : (cid === 'ja' ? 'JLPT' : 'CEFR');
+      } else {
+        navVocab.textContent = todayCount >= goal ? `${todayCount} ✓` : `${todayCount}/${goal}`;
+      }
     }
 
     // Update 4x25 Chunking Sprint segments
@@ -3316,6 +3255,11 @@ if (typeof window !== 'undefined') {
 
     // ---- 3. Active Question Screen ----
     const curQ = qz.questions[qz.idx];
+    preloadSpeech([
+      curQ?.word?.hanzi,
+      qz.questions[qz.idx + 1]?.word?.hanzi,
+      qz.questions[qz.idx + 2]?.word?.hanzi
+    ]);
     const total = qz.questions.length;
     const progressPct = Math.round(((qz.idx + (qz.answered ? 1 : 0)) / total) * 100);
 
@@ -3977,6 +3921,13 @@ if (typeof window !== 'undefined') {
     }
 
     const activeWord = sess.queue[sess.idx] || null;
+    if (activeWord) {
+      preloadSpeech([
+        activeWord.hanzi,
+        sess.queue[sess.idx + 1]?.hanzi,
+        sess.queue[sess.idx + 2]?.hanzi
+      ]);
+    }
 
     container.innerHTML = `
       <div class="vsrs-kpi-row">
@@ -5290,6 +5241,10 @@ if (typeof window !== 'undefined') {
   }
 
   function renderVocab() {
+    if (getActiveCourseId() !== 'zh') {
+      renderCourseVocabulary(getActiveCourseId());
+      return;
+    }
     if (!LEXICON.length && state.vocabMode !== 'level1') {
       const bankEl = document.getElementById('vocab-bank-view');
       if (bankEl) {
@@ -5356,6 +5311,57 @@ if (typeof window !== 'undefined') {
     } else {
       renderVocabLevel1Packs();
     }
+  }
+
+  function renderCourseVocabulary(courseId = 'en') {
+    const isJa = courseId === 'ja';
+    const modeTabs = document.getElementById('vocab-mode-tabs');
+    const bankEl = document.getElementById('vocab-bank-view');
+    if (!bankEl) return;
+    if (modeTabs) modeTabs.hidden = true;
+    bankEl.hidden = false;
+    document.querySelectorAll('#vocab-srs-view,#vocab-quiz-view,#vocab-games-view,#vocab-podcast-view,#vocab-story-view,#vocab-confusable-view,#vocab-stats-view,#vocab-level1-view').forEach((el) => { el.hidden = true; });
+    const pack = getCoursePack(courseId);
+    const items = [...(pack.vocab || []), ...(pack.phrases || [])];
+    if (!items.length) {
+      bankEl.innerHTML = `<div class="vb-empty">กำลังโหลดคลังคำศัพท์ ${isJa ? 'ภาษาญี่ปุ่น JLPT' : 'English'}...</div>`;
+      ensureCoursePackLoaded(courseId).then(() => renderCourseVocabulary(courseId));
+      return;
+    }
+    const extKey = isJa ? 'japanese-vocab' : 'english-vocab';
+    const ext = getExt(extKey) || {};
+    const learned = new Set(Array.isArray(ext.learned) ? ext.learned : []);
+    const starred = new Set(Array.isArray(ext.starred) ? ext.starred : []);
+    const filter = state.vocabLevel || 'all';
+    const query = String(state.vocabQuery || '').trim().toLowerCase();
+    const filtered = items.filter((it) => {
+      const text = [it.script, it.reading, it.th, it.en, ...(it.tags || [])].join(' ').toLowerCase();
+      if (isJa) {
+        const lvOk = filter === 'all' || it.level === filter || (filter === 'kanji' && (it.tags || []).includes('Kanji')) || (filter === 'phrase' && it.kind === 'phrase');
+        return lvOk && (!query || text.includes(query));
+      }
+      return (filter === 'all' || it.level === filter || (filter === 'ielts' && (it.tags || []).includes('IELTS')) || (filter === 'toeic' && (it.tags || []).includes('TOEIC'))) && (!query || text.includes(query));
+    });
+    const chipsHtml = isJa
+      ? `<button type="button" class="vb-chip ${filter === 'all' ? 'active' : ''}" data-en-level="all">ทั้งหมด</button>
+         <button type="button" class="vb-chip ${filter === 'JLPT N5' ? 'active' : ''}" data-en-level="JLPT N5">JLPT N5</button>
+         <button type="button" class="vb-chip ${filter === 'JLPT N4' ? 'active' : ''}" data-en-level="JLPT N4">JLPT N4</button>
+         <button type="button" class="vb-chip ${filter === 'kanji' ? 'active' : ''}" data-en-level="kanji">คันจิ (漢字)</button>
+         <button type="button" class="vb-chip ${filter === 'phrase' ? 'active' : ''}" data-en-level="phrase">วลีเอาตัวรอด</button>`
+      : `<button type="button" class="vb-chip ${filter === 'all' ? 'active' : ''}" data-en-level="all">ทั้งหมด</button>
+         <button type="button" class="vb-chip ${filter === 'A1' ? 'active' : ''}" data-en-level="A1">CEFR A1</button>
+         <button type="button" class="vb-chip ${filter === 'A2' ? 'active' : ''}" data-en-level="A2">CEFR A2</button>
+         <button type="button" class="vb-chip ${filter === 'B1' ? 'active' : ''}" data-en-level="B1">CEFR B1</button>
+         <button type="button" class="vb-chip ${filter === 'ielts' ? 'active' : ''}" data-en-level="ielts">IELTS</button>
+         <button type="button" class="vb-chip ${filter === 'toeic' ? 'active' : ''}" data-en-level="toeic">TOEIC</button>`;
+
+    bankEl.innerHTML = `<div class="card-panel" style="margin-bottom:12px"><div class="page-head" style="margin:0"><div><h2 style="margin:0">${isJa ? '🇯🇵 คลังคำศัพท์ภาษาญี่ปุ่น · JLPT N5–N4' : '🇬🇧 English Vocabulary'}</h2><p class="page-desc" style="margin:4px 0 0">${isJa ? `ฮิรางานะ คาตาคานะ คันจิ และวลีใช้จริง · ${items.length} รายการ` : `CEFR A1–B1 · คำศัพท์เตรียม IELTS / TOEIC · ${items.length} คำและวลี`}</p></div><strong>${learned.size}/${items.length} เรียนแล้ว</strong></div><div class="vb-controls" style="margin-top:12px"><input type="search" id="en-vocab-search" class="vb-search" placeholder="${isJa ? 'ค้นหาคานะ โรมันจิ คันจิ หรือคำแปลไทย...' : 'ค้นหาคำอังกฤษ คำแปล หรือ tag IELTS/TOEIC'}" value="${escapeHtml(state.vocabQuery || '')}"><div class="vb-chip-row">${chipsHtml}</div></div></div><div class="vocab-grid">${filtered.map((it) => `<article class="vocab-card ${learned.has(it.id) ? 'is-learned' : ''}"><div class="vocab-top"><span class="vocab-hanzi ${isJa ? 'hanzi-font' : 'latin-font'}">${escapeHtml(it.script)}</span><span class="vb-hsk-tag">${escapeHtml(it.level || (isJa ? 'JLPT' : 'CEFR'))}</span></div><div class="vocab-pinyin">${escapeHtml(it.reading || '')}</div><div class="vocab-meaning">${escapeHtml(it.th || it.en || '')}</div><div class="vocab-note">${it.kind === 'phrase' ? '💬 วลีใช้จริง' : '📘 คำศัพท์'} ${(it.tags || []).length ? `· ${escapeHtml(it.tags.join(' · '))}` : ''}</div><div style="display:flex;gap:6px;margin-top:10px"><button type="button" class="btn-secondary en-vocab-speak" data-id="${escapeHtml(it.id)}">🔊 ฟัง</button><button type="button" class="btn-primary en-vocab-learn" data-id="${escapeHtml(it.id)}">${learned.has(it.id) ? '✓ เรียนแล้ว' : '+ สะสม'}</button><button type="button" class="btn-secondary en-vocab-star" data-id="${escapeHtml(it.id)}">${starred.has(it.id) ? '★' : '☆'}</button></div></article>`).join('')}</div>`;
+    const persist = () => setExt(extKey, { learned: Array.from(learned), starred: Array.from(starred) }, { save: false, reason: `${extKey}-progress` });
+    bankEl.querySelector('#en-vocab-search')?.addEventListener('input', (e) => { state.vocabQuery = e.target.value; renderCourseVocabulary(courseId); });
+    bankEl.querySelectorAll('[data-en-level]').forEach((b) => b.addEventListener('click', () => { state.vocabLevel = b.dataset.enLevel; state.vocabSet = 1; renderCourseVocabulary(courseId); }));
+    bankEl.querySelectorAll('.en-vocab-speak').forEach((b) => b.addEventListener('click', () => { const it = items.find((x) => x.id === b.dataset.id); if (it) speak(it.script); }));
+    bankEl.querySelectorAll('.en-vocab-learn').forEach((b) => b.addEventListener('click', () => { learned.has(b.dataset.id) ? learned.delete(b.dataset.id) : learned.add(b.dataset.id); persist(); renderCourseVocabulary(courseId); }));
+    bankEl.querySelectorAll('.en-vocab-star').forEach((b) => b.addEventListener('click', () => { starred.has(b.dataset.id) ? starred.delete(b.dataset.id) : starred.add(b.dataset.id); persist(); renderCourseVocabulary(courseId); }));
   }
 
   // ---- 60-Minute Study Timer State ----
@@ -6545,6 +6551,11 @@ if (typeof window !== 'undefined') {
 
     const card = due[0];
     const cleanSpeech = card.hanzi.split(' / ')[0];
+    preloadSpeech([
+      cleanSpeech,
+      due[1]?.hanzi?.split(' / ')[0],
+      due[2]?.hanzi?.split(' / ')[0]
+    ]);
     host.innerHTML = `
       <div class="srs-wrap">
         <div class="srs-stats-row">
@@ -6832,6 +6843,7 @@ if (typeof window !== 'undefined') {
     speedState.timeLeft = 60;
     speedState.score = 0;
     speedState.combo = 0;
+    document.body.classList.add('nihao-game-active');
     buildSpeedBoard();
     renderSpeedGame();
     speedState.timerId = setInterval(() => {
@@ -6850,6 +6862,7 @@ if (typeof window !== 'undefined') {
         } else {
           saveProgress();
         }
+        document.body.classList.remove('nihao-game-active');
         renderSpeedGame(true);
       }
     }, 1000);
@@ -6867,6 +6880,7 @@ if (typeof window !== 'undefined') {
     }
 
     if (!speedState.active) {
+      document.body.classList.remove('nihao-game-active');
       host.innerHTML = `
         <div class="card-panel" style="max-width:640px;margin:0 auto;text-align:center;padding:34px 24px">
           <h2 style="font-size:22px;margin-bottom:8px">${finished ? `หมดเวลา! คะแนนของคุณ ${speedState.score} แต้ม` : 'พร้อมท้าทายความไว 60 วินาทีไหม?'}</h2>
@@ -6880,8 +6894,11 @@ if (typeof window !== 'undefined') {
       return;
     }
 
+    // Re-assert the game display state when the active game tab is rendered again.
+    document.body.classList.add('nihao-game-active');
+
     const mult = Math.min(4, 1 + Math.floor(speedState.combo / 3));
-    host.innerHTML = `
+    if (!host.querySelector('.speed-grid')) host.innerHTML = `
       <div class="card-panel">
         <div class="speed-hud">
           <div class="speed-stats tabular-nums">
@@ -6902,28 +6919,31 @@ if (typeof window !== 'undefined') {
       </div>
     `;
 
-    document.getElementById('speed-quit').addEventListener('click', () => { stopSpeedTimer(); renderSpeedGame(false); });
+    const quit = document.getElementById('speed-quit');
+    if (quit && !quit.dataset.bound) { quit.dataset.bound = '1'; quit.addEventListener('click', () => { stopSpeedTimer(); renderSpeedGame(false); }); }
 
     host.querySelectorAll('[data-st]').forEach(btn => {
+      if (btn.dataset.bound) return;
+      btn.dataset.bound = '1';
       btn.addEventListener('click', () => {
         const idx = Number(btn.dataset.st);
         const tile = speedState.tiles[idx];
         if (tile.matched) return;
-        if (tile.speakText) speak(tile.speakText);
-
         if (speedState.selectedIdx === null) {
           speedState.selectedIdx = idx;
-          renderSpeedGame();
+          updateSpeedBoardUI();
           return;
         }
         if (speedState.selectedIdx === idx) {
           speedState.selectedIdx = null;
-          renderSpeedGame();
+          updateSpeedBoardUI();
           return;
         }
 
         const first = speedState.tiles[speedState.selectedIdx];
         if (first.pairId === tile.pairId && first.kind !== tile.kind) {
+          const matchedSpeech = first.speakText || tile.speakText;
+          if (matchedSpeech) requestAnimationFrame(() => speak(matchedSpeech));
           first.matched = true;
           tile.matched = true;
           speedState.combo++;
@@ -6934,17 +6954,42 @@ if (typeof window !== 'undefined') {
           playChime('ok');
           if (speedState.matchedCount >= 6) {
             buildSpeedBoard();
+            updateSpeedBoardUI(true);
+          } else {
+            updateSpeedBoardUI();
           }
-          renderSpeedGame();
         } else {
           speedState.combo = 0;
           speedState.selectedIdx = null;
           playChime('err');
           btn.classList.add('wrong');
-          setTimeout(() => renderSpeedGame(), 260);
+          updateSpeedBoardUI();
+          setTimeout(() => btn.classList.remove('wrong'), 260);
         }
       });
     });
+    updateSpeedBoardUI(true);
+  }
+
+  function updateSpeedBoardUI(rebuildContent = false) {
+    const host = document.getElementById('speed-content');
+    if (!host) return;
+    host.querySelectorAll('[data-st]').forEach((btn) => {
+      const i = Number(btn.dataset.st);
+      const tile = speedState.tiles[i];
+      if (rebuildContent && tile) {
+        btn.classList.remove('wrong');
+        btn.innerHTML = `
+          <div class="${tile.kind === 'zh' ? 'hanzi-font' : ''}" style="font-size:${tile.kind === 'zh' ? '24px' : '14px'}">${escapeHtml(tile.text)}</div>
+          ${tile.sub ? `<span style="font-size:12px;color:var(--sys-accent-text)">${tile.sub}</span>` : ''}
+        `;
+      }
+      btn.classList.toggle('selected', speedState.selectedIdx === i);
+      btn.classList.toggle('matched', !!tile?.matched);
+      btn.disabled = !!tile?.matched;
+    });
+    const stats = host.querySelector('.speed-stats');
+    if (stats) stats.innerHTML = `<span>เวลา: <b id="speed-clock" style="color:var(--sys-red-text)">${speedState.timeLeft} วิ</b></span><span>คะแนน: <b style="color:var(--sys-accent-text)">${speedState.score}</b></span><span>คอมโบ: <b>${speedState.combo} (x${Math.min(4, 1 + Math.floor(speedState.combo / 3))})</b></span>`;
   }
 
   // ---- HANZI RAIN ARCADE (ฝนอักษรจีนตกจากฟ้า) ----
@@ -6953,19 +6998,36 @@ if (typeof window !== 'undefined') {
   function stopHanziRain() {
     if (rainState.rafId) { cancelAnimationFrame(rainState.rafId); rainState.rafId = null; }
     rainState.active = false;
+    document.body.classList.remove('nihao-game-active');
   }
 
   function spawnRainDrop() {
     const pool = allVocabWords;
     const w = pool[Math.floor(Math.random() * pool.length)];
-    rainState.drops.push({
+    const drop = {
       id: Date.now() + Math.random(),
       hz: w.hanzi.split(' / ')[0],
       py: w.pinyin,
       th: w.meaning,
       x: 14 + Math.random() * 72,
-      y: -36
-    });
+      y: -36,
+      el: null
+    };
+    rainState.drops.push(drop);
+    const stage = document.getElementById('rain-stage');
+    if (stage) {
+      const el = document.createElement('div');
+      el.className = 'rain-drop';
+      el.style.left = `${drop.x}%`;
+      el.style.top = '0px';
+      el.style.transform = `translate3d(-50%, ${drop.y.toFixed(1)}px, 0)`;
+      el.innerHTML = `<span class="hz hanzi-font">${escapeHtml(drop.hz)}</span><span class="py"></span>`;
+      const pyEl = el.querySelector('.py');
+      pyEl.textContent = drop.py;
+      pyEl.style.display = rainState.showPy ? 'block' : 'none';
+      stage.insertBefore(el, stage.querySelector('.rain-danger-line'));
+      drop.el = el;
+    }
   }
 
   function refreshRainOptions() {
@@ -6983,6 +7045,7 @@ if (typeof window !== 'undefined') {
 
   function startHanziRain() {
     stopHanziRain();
+    document.body.classList.add('nihao-game-active');
     rainState.active = true;
     rainState.over = false;
     rainState.score = 0;
@@ -7016,6 +7079,13 @@ if (typeof window !== 'undefined') {
           survivors.push(d);
         }
       }
+      for (const d of rainState.drops) {
+        if (d.el) {
+          d.el.style.transform = `translate3d(-50%, ${d.y.toFixed(1)}px, 0)`;
+          d.el.classList.toggle('target', d === rainState.drops[0]);
+        }
+      }
+      for (const d of rainState.drops) if (d.y >= 265) d.el?.remove();
       rainState.drops = survivors;
 
       if (missed) {
@@ -7037,19 +7107,7 @@ if (typeof window !== 'undefined') {
         refreshRainOptions();
         renderSpeedGame();
       } else {
-        // Lightweight DOM position update for 60fps smoothness
-        const stage = document.getElementById('rain-stage');
-        if (stage) {
-          stage.innerHTML = `
-            ${rainState.drops.map((d, i) => `
-              <div class="rain-drop ${i === 0 ? 'target' : ''}" style="left:${d.x}%;top:${d.y.toFixed(1)}px">
-                <span class="hz hanzi-font">${d.hz}</span>
-                ${rainState.showPy ? `<span class="py">${d.py}</span>` : ''}
-              </div>
-            `).join('')}
-            <div class="rain-danger-line"></div>
-          `;
-        }
+        // DOM nodes are created on spawn; animation uses compositor-friendly transforms.
       }
 
       rainState.rafId = requestAnimationFrame(step);
@@ -7087,9 +7145,9 @@ if (typeof window !== 'undefined') {
         </div>
         <div class="rain-stage" id="rain-stage">
           ${rainState.drops.map((d, i) => `
-            <div class="rain-drop ${i === 0 ? 'target' : ''}" style="left:${d.x}%;top:${d.y.toFixed(1)}px">
+            <div class="rain-drop ${i === 0 ? 'target' : ''}" style="left:${d.x}%">
               <span class="hz hanzi-font">${d.hz}</span>
-              ${rainState.showPy ? `<span class="py">${d.py}</span>` : ''}
+              <span class="py" style="display:${rainState.showPy ? 'block' : 'none'}">${d.py}</span>
             </div>
           `).join('')}
           <div class="rain-danger-line"></div>
@@ -7101,6 +7159,15 @@ if (typeof window !== 'undefined') {
         </div>
       </div>
     `;
+
+    host.querySelectorAll('.rain-drop').forEach((el, i) => {
+      const drop = rainState.drops[i];
+      if (!drop) return;
+      drop.el = el;
+      el.style.transform = `translate3d(-50%, ${drop.y.toFixed(1)}px, 0)`;
+      const py = el.querySelector('.py');
+      if (py) py.style.display = rainState.showPy ? 'block' : 'none';
+    });
 
     document.getElementById('rain-py').addEventListener('click', () => { rainState.showPy = !rainState.showPy; renderSpeedGame(); });
     document.getElementById('rain-quit').addEventListener('click', () => { stopHanziRain(); rainState.over = false; renderSpeedGame(); });
@@ -7772,7 +7839,14 @@ if (typeof window !== 'undefined') {
               ${m.tip ? `<div class="tutor-tip">ไวยากรณ์: ${escapeHtml(m.tip)}</div>` : ''}
             </button>
           `).join('')}
-          ${state.tutorBusy ? `<div class="chat-bubble"><div class="chat-role">Gemini 老师</div><div style="font-size:13px;color:var(--sys-label-2)">กำลังพิมพ์คำตอบภาษาจีน...</div></div>` : ''}
+          ${state.tutorBusy ? `
+            <div class="chat-bubble" id="tutor-stream-bubble">
+              <div class="chat-role">Gemini 老师</div>
+              <div class="chat-hanzi hanzi-font" id="tutor-stream-hz" style="font-size:15px">${escapeHtml(state.tutorStreamPartial?.hz || 'กำลังคิดคำตอบภาษาจีน...')}</div>
+              <div class="chat-py" id="tutor-stream-py">${escapeHtml(state.tutorStreamPartial?.py || '')}</div>
+              <div class="chat-th" id="tutor-stream-th">${escapeHtml(state.tutorStreamPartial?.th || '')}</div>
+            </div>
+          ` : ''}
         </div>
 
         <div class="tutor-quick-bar">
@@ -7878,32 +7952,52 @@ if (typeof window !== 'undefined') {
       const activeFocusWords = state.tutorUseFocusWords ? getTutorFocusWords() : [];
       state.tutorLog.push({ from: 'user', hz: clean });
 
-      if (state.aiStatus.configured && authState.user) {
+      if (state.aiStatus.configured && isUserSignedIn()) {
         state.tutorBusy = true;
+        state.tutorStreamPartial = null;
         renderTutorPage();
         try {
-          const res = await fetch('/api/ai/tutor', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'same-origin',
-            body: JSON.stringify({
+          let spokeFirstClause = false;
+          const streamRes = await postStreamingAiJson(
+            '/api/ai/tutor',
+            {
               message: clean,
               history,
               focusWords: activeFocusWords,
               scenario: state.tutorScenario || ''
-            })
-          });
-          const data = await res.json().catch(() => ({}));
+            },
+            {
+              onPartial(partial) {
+                state.tutorStreamPartial = partial;
+                const hzEl = document.getElementById('tutor-stream-hz');
+                const pyEl = document.getElementById('tutor-stream-py');
+                const thEl = document.getElementById('tutor-stream-th');
+                if (hzEl && partial.hz) hzEl.textContent = partial.hz;
+                if (pyEl && partial.py) pyEl.textContent = partial.py;
+                if (thEl && partial.th) thEl.textContent = partial.th;
+                const box = document.getElementById('tutor-messages');
+                if (box) box.scrollTop = box.scrollHeight;
+              },
+              onFirstSentence(firstHz) {
+                preloadSpeech([firstHz]);
+                spokeFirstClause = true;
+              }
+            }
+          );
+          const data = streamRes.data || {};
           if (data.usage) state.aiUsage = data.usage;
-          if (!res.ok || !data.reply) throw new Error(data.error || 'ครู AI ไม่พร้อมใช้งานชั่วคราว');
+          if (!streamRes.ok || !data.reply) throw new Error(data.error || 'ครู AI ไม่พร้อมใช้งานชั่วคราว');
+          state.tutorStreamPartial = null;
           state.tutorLog.push({ from: 'bot', viaAi: true, ...data.reply });
           state.tutorBusy = false;
           state.progress.bonusXp = (state.progress.bonusXp || 0) + 10;
           saveProgress('คุยกับครู Gemini AI');
           renderTutorPage();
+          if (spokeFirstClause) preloadSpeech([data.reply.hz]);
           speak(data.reply.hz);
           return;
         } catch (err) {
+          state.tutorStreamPartial = null;
           state.tutorBusy = false;
           showToast(err.message || 'ครู AI ไม่พร้อมใช้งานชั่วคราว — ใช้โหมดออฟไลน์แทน', 'AI');
         }
@@ -8071,6 +8165,11 @@ if (typeof window !== 'undefined') {
 
   // ---- FULL HSK 1 MOCK EXAM (20 Qs / 200 Points / 15 Mins) ----
   const mockState = { active: false, finished: false, idx: 0, timeLeft: 15 * 60, answers: [], timerId: null };
+  const englishExamState = { active: false, finished: false, exam: 'ielts', idx: 0, answers: [], score: 0, timeLeft: 12 * 60, timerId: null, history: [] };
+
+  function stopEnglishExamTimer() {
+    if (englishExamState.timerId) { clearInterval(englishExamState.timerId); englishExamState.timerId = null; }
+  }
 
   function stopMockTimer() {
     if (mockState.timerId) { clearInterval(mockState.timerId); mockState.timerId = null; }
@@ -8098,7 +8197,20 @@ if (typeof window !== 'undefined') {
     renderMockExamPage();
   }
 
+  let upgradedMockHub = null;
   function renderMockExamPage() {
+    if (getActiveCourseId() === 'en') {
+      renderEnglishExamPage();
+      return;
+    }
+    if (getActiveCourseId() === 'ja') {
+      renderJapaneseExamPage();
+      return;
+    }
+    if (upgradedMockHub) {
+      upgradedMockHub.render();
+      return;
+    }
     const host = document.getElementById('mock-content');
     if (!host) return;
     const qs = PRO.hsk1MockExam;
@@ -8226,6 +8338,194 @@ if (typeof window !== 'undefined') {
     document.getElementById('mock-prev')?.addEventListener('click', () => { mockState.idx--; renderMockExamPage(); });
     document.getElementById('mock-next')?.addEventListener('click', () => { mockState.idx++; renderMockExamPage(); });
     document.getElementById('mock-submit')?.addEventListener('click', finishMockExam);
+  }
+
+  function renderEnglishExamPage() {
+    const host = document.getElementById('mock-content');
+    if (!host) return;
+    const questions = getEnglishExamQuestions(englishExamState.exam);
+    const sectionLabel = (section) => section === 'Business' ? 'Workplace' : section;
+    const formatExamTime = (sec) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+    const begin = () => {
+      stopEnglishExamTimer();
+      englishExamState.active = true;
+      englishExamState.finished = false;
+      englishExamState.idx = 0;
+      englishExamState.answers = new Array(questions.length).fill(null);
+      englishExamState.score = 0;
+      englishExamState.timeLeft = 12 * 60;
+      englishExamState.timerId = setInterval(() => {
+        englishExamState.timeLeft -= 1;
+        const clock = host.querySelector('#en-exam-clock');
+        if (clock) clock.textContent = formatExamTime(englishExamState.timeLeft);
+        if (englishExamState.timeLeft <= 0) finish();
+      }, 1000);
+      render();
+    };
+    const finish = () => {
+      stopEnglishExamTimer();
+      englishExamState.score = questions.reduce((sum, q, i) => sum + (englishExamState.answers[i] === q.answer ? 1 : 0), 0);
+      const history = coreExt('english-exam');
+      const sections = {};
+      questions.forEach((q, i) => {
+        const key = q.section;
+        sections[key] ||= { correct: 0, total: 0 };
+        sections[key].total += 1;
+        if (englishExamState.answers[i] === q.answer) sections[key].correct += 1;
+      });
+      const attempt = { exam: englishExamState.exam, score: englishExamState.score, total: questions.length, sections, at: new Date().toISOString() };
+      englishExamState.history = [attempt, ...(history.history || [])].slice(0, 12);
+      setCoreExt('english-exam', { history: englishExamState.history, last: attempt }, 'english-exam-finished');
+      englishExamState.finished = true;
+      render();
+    };
+    const coreExt = (key) => (typeof getExt === 'function' ? (getExt(key) || {}) : {});
+    const setCoreExt = (key, value, reason) => { if (typeof setExt === 'function') setExt(key, value, { reason }); };
+    const render = () => {
+      if (!englishExamState.active) {
+        const last = coreExt('english-exam').last;
+        host.innerHTML = `<div class="card-panel" style="max-width:900px;margin:auto"><div class="m1-tag">🇬🇧 English Exam Lab · Offline-first</div><h2 style="margin:10px 0 6px">IELTS / TOEIC Practice Sets</h2><p class="m1-muted">โจทย์ต้นฉบับสำหรับฝึก Listening, Reading, Vocabulary, Grammar, Speaking และ Workplace English พร้อมจับเวลาและวิเคราะห์จุดอ่อน</p><div class="vq-mode-grid" style="margin-top:16px"><button type="button" class="vq-mode-btn ${englishExamState.exam === 'ielts' ? 'active' : ''}" data-en-exam="ielts"><b>🎓 IELTS Foundation</b><small>General English · CEFR A2–B1 · 12 ข้อ · 12 นาที</small></button><button type="button" class="vq-mode-btn ${englishExamState.exam === 'toeic' ? 'active' : ''}" data-en-exam="toeic"><b>💼 TOEIC Workplace</b><small>Office English · CEFR A2–B1 · 12 ข้อ · 12 นาที</small></button></div><button type="button" class="btn-primary" id="en-exam-start" style="margin-top:16px">เริ่มชุด ${englishExamState.exam.toUpperCase()}</button>${last ? `<div class="info-box" style="margin-top:14px">ครั้งล่าสุด: <b>${last.score}/${last.total}</b> · ${Math.round((last.score / last.total) * 100)}% · ${new Date(last.at).toLocaleDateString('th-TH')}</div>` : ''}<p class="m1-muted" style="margin-top:14px;font-size:12px">หมายเหตุ: เป็นชุดฝึกออฟไลน์ ไม่ใช่ข้อสอบทางการ และคะแนนไม่ใช่ผลสอบจริง</p></div>`;
+        host.querySelectorAll('[data-en-exam]').forEach((b) => b.addEventListener('click', () => { englishExamState.exam = b.dataset.enExam; render(); }));
+        host.querySelector('#en-exam-start')?.addEventListener('click', begin);
+        return;
+      }
+      if (englishExamState.finished) {
+        const pct = Math.round((englishExamState.score / questions.length) * 100);
+        const band = Math.min(9, Math.max(2.5, 2.5 + (englishExamState.score / questions.length) * 6.5));
+        const toeic = Math.round(100 + (englishExamState.score / questions.length) * 890);
+        const last = coreExt('english-exam').last || {};
+        const weakest = Object.entries(last.sections || {}).sort((a, b) => (a[1].correct / a[1].total) - (b[1].correct / b[1].total))[0];
+        host.innerHTML = `<div class="card-panel" style="max-width:820px;margin:auto;text-align:center"><div class="lp-end-badge">${pct >= 70 ? '🎉' : '📚'}</div><h2>${englishExamState.exam.toUpperCase()} Practice complete</h2><p class="en-result-score">${englishExamState.exam === 'ielts' ? `ประมาณการ band ฝึก ${band.toFixed(1)}` : `ประมาณการคะแนนฝึก ${toeic}/990`}</p><p>ถูก ${englishExamState.score} / ${questions.length} ข้อ (${pct}%)</p><div class="en-exam-breakdown">${Object.entries(last.sections || {}).map(([key, val]) => `<div><span>${sectionLabel(key)}</span><strong>${val.correct}/${val.total}</strong></div>`).join('')}</div>${weakest ? `<div class="info-box" style="margin-top:14px;text-align:left">จุดอ่อนที่ควรฝึกต่อ: <b>${sectionLabel(weakest[0])}</b> · ลองกลับไปทำ ${weakest[0] === 'Speaking' ? 'Speaking Coach' : weakest[0] === 'Vocabulary' ? 'English Vocabulary' : 'English Learning Path'}</div>` : ''}<div style="margin-top:16px"><button type="button" class="btn-primary" id="en-exam-again">ทำชุดนี้อีกครั้ง</button><button type="button" class="btn-secondary" id="en-exam-home" style="margin-left:8px">กลับหน้า Exam Hub</button></div><p class="m1-muted" style="margin-top:14px;font-size:12px">ผลนี้เป็นคะแนนฝึกแบบ offline-first ไม่ใช่ผลสอบทางการ</p></div>`;
+        host.querySelector('#en-exam-again')?.addEventListener('click', begin);
+        host.querySelector('#en-exam-home')?.addEventListener('click', () => { englishExamState.active = false; render(); });
+        return;
+      }
+      const cur = questions[englishExamState.idx];
+      const chosen = englishExamState.answers[englishExamState.idx];
+      host.innerHTML = `<div class="card-panel" style="max-width:800px;margin:auto"><div class="drill-topbar"><span>${englishExamState.exam.toUpperCase()} · ${sectionLabel(cur.section)} · ข้อ ${englishExamState.idx + 1}/${questions.length}</span><span class="streak-badge tabular-nums">เหลือ <b id="en-exam-clock">${formatExamTime(englishExamState.timeLeft)}</b></span></div><div class="en-progress-track"><span style="width:${((englishExamState.idx) / questions.length) * 100}%"></span></div><h3 style="margin:16px 0">${escapeHtml(cur.prompt)}</h3><div class="lp-quiz-choices">${cur.choices.map((c, i) => `<button type="button" class="lp-choice-btn ${chosen === i ? 'selected' : ''}" data-en-answer="${i}">${escapeHtml(c)}</button>`).join('')}</div><p class="m1-muted" style="margin-top:14px">เลือกคำตอบแล้วกดไปข้อต่อไป ระบบจะสรุปจุดอ่อนตามทักษะให้เมื่อจบชุด</p></div>`;
+      host.querySelectorAll('[data-en-answer]').forEach((b) => b.addEventListener('click', () => { englishExamState.answers[englishExamState.idx] = Number(b.dataset.enAnswer); if (englishExamState.idx >= questions.length - 1) finish(); else { englishExamState.idx++; render(); } }));
+    };
+    render();
+  }
+
+  const japaneseExamState = { level: 'n5', active: false, finished: false, idx: 0, answers: [], score: 0, timeLeft: 900, timerId: null };
+  function renderJapaneseExamPage() {
+    const host = document.getElementById('mock-content');
+    if (!host) return;
+    const pack = getCoursePack('ja');
+    if (!pack.raw?.exams) {
+      host.innerHTML = `<div class="card-panel">กำลังโหลดสนามสอบจำลอง JLPT N5–N4...</div>`;
+      ensureCoursePackLoaded('ja').then(() => renderJapaneseExamPage());
+      return;
+    }
+    const cfg = pack.raw.exams[japaneseExamState.level] || pack.raw.exams.n5;
+    const questions = cfg.questions || [];
+    const fmt = (sec) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+    const stopTimer = () => { if (japaneseExamState.timerId) { clearInterval(japaneseExamState.timerId); japaneseExamState.timerId = null; } };
+
+    if (!japaneseExamState.active) {
+      const last = getExt('japanese-exam')?.last;
+      host.innerHTML = `
+        <div class="card-panel" style="max-width:860px;margin:auto">
+          <div class="m1-tag">🇯🇵 JLPT Exam Lab · มาตรฐานวัดระดับภาษาญี่ปุ่น</div>
+          <h2 style="margin:10px 0 6px">สนามสอบจำลอง JLPT N5 – N4</h2>
+          <p class="m1-muted">ครบทั้งการฟัง (聴解), คำศัพท์/คันจิ (文字・語彙), และไวยากรณ์/คำช่วย (文法・読解) พร้อมเฉลยภาษาไทย</p>
+          <div class="vq-mode-grid" style="margin-top:14px">
+            <button type="button" class="vq-mode-btn ${japaneseExamState.level === 'n5' ? 'active' : ''}" data-ja-lvl="n5">
+              <b>🌸 JLPT N5 (พื้นฐาน)</b><small>10 ข้อ · จับเวลา 15 นาที · คานะ คันจิ คำช่วยพื้นฐาน</small>
+            </button>
+            <button type="button" class="vq-mode-btn ${japaneseExamState.level === 'n4' ? 'active' : ''}" data-ja-lvl="n4">
+              <b>⚡ JLPT N4 (ต้น-กลาง)</b><small>8 ข้อ · จับเวลา 15 นาที · รูป て, ～たい, ประสบการณ์</small>
+            </button>
+          </div>
+          <button type="button" class="btn-primary" id="ja-exam-start" style="margin-top:16px">▶ เริ่มสอบ JLPT ${japaneseExamState.level.toUpperCase()}</button>
+          ${last ? `<div class="info-box" style="margin-top:12px">ผลสอบล่าสุด (${last.level.toUpperCase()}): <b>${last.pts}/${cfg.maxScore}</b> คะแนน (${last.pct}%)</div>` : ''}
+        </div>
+      `;
+      host.querySelectorAll('[data-ja-lvl]').forEach((b) => b.addEventListener('click', () => { japaneseExamState.level = b.dataset.jaLvl; renderJapaneseExamPage(); }));
+      host.querySelector('#ja-exam-start')?.addEventListener('click', () => {
+        stopTimer();
+        japaneseExamState.active = true;
+        japaneseExamState.finished = false;
+        japaneseExamState.idx = 0;
+        japaneseExamState.answers = new Array(questions.length).fill(null);
+        japaneseExamState.timeLeft = cfg.durationSec || 900;
+        japaneseExamState.timerId = setInterval(() => {
+          japaneseExamState.timeLeft--;
+          const clk = host.querySelector('#ja-exam-clock');
+          if (clk) clk.textContent = fmt(Math.max(0, japaneseExamState.timeLeft));
+          if (japaneseExamState.timeLeft <= 0) finishJa();
+        }, 1000);
+        renderJapaneseExamPage();
+      });
+      return;
+    }
+
+    const finishJa = () => {
+      stopTimer();
+      const correct = questions.reduce((s, q, i) => s + (japaneseExamState.answers[i] === q.answer ? 1 : 0), 0);
+      const pct = Math.round((correct / Math.max(1, questions.length)) * 100);
+      const pts = Math.round((correct / Math.max(1, questions.length)) * cfg.maxScore);
+      japaneseExamState.score = pts;
+      japaneseExamState.finished = true;
+      setExt('japanese-exam', { last: { level: japaneseExamState.level, pts, pct, at: Date.now() } }, { reason: 'jlpt-mock-done' });
+      if (pts >= cfg.passScore) {
+        state.progress.bonusXp = (state.progress.bonusXp || 0) + 120;
+        saveProgress('jlpt-pass');
+        spawnConfetti?.(28);
+      }
+      renderJapaneseExamPage();
+    };
+
+    if (japaneseExamState.finished) {
+      const passed = japaneseExamState.score >= cfg.passScore;
+      const missed = questions.map((q, i) => ({ ...q, num: i + 1, chosen: japaneseExamState.answers[i] })).filter((m) => m.chosen !== m.answer);
+      host.innerHTML = `
+        <div class="card-panel" style="max-width:780px;margin:auto">
+          <div style="text-align:center">
+            <span class="day-pill">${passed ? `合格 · สอบผ่าน JLPT ${japaneseExamState.level.toUpperCase()} ✓` : '不合格 · ทบทวนจุดพลาดแล้วสอบใหม่'}</span>
+            <h2 style="margin:10px 0 4px">คะแนนรวม ${japaneseExamState.score} / ${cfg.maxScore}</h2>
+            <p class="m1-muted">เกณฑ์ผ่าน ${cfg.passScore} / ${cfg.maxScore} คะแนน</p>
+          </div>
+          ${missed.length ? `<div style="display:flex;flex-direction:column;gap:8px;margin:14px 0">${missed.map((m) => `<div class="info-box" style="margin:0"><strong>ข้อ ${m.num} (${escapeHtml(m.section)}): ${escapeHtml(m.prompt)}</strong><div>เฉลย: <b>${escapeHtml(m.choices[m.answer])}</b> · ${escapeHtml(m.explain || '')}</div></div>`).join('')}</div>` : '<p style="text-align:center;color:var(--sys-green-text);font-weight:700">ยอดเยี่ยม! ตอบถูกครบทุกข้อ!</p>'}
+          <div style="text-align:center;margin-top:14px">
+            <button type="button" class="btn-primary" id="ja-exam-back">เลือกสนามสอบ / สอบใหม่</button>
+          </div>
+        </div>
+      `;
+      host.querySelector('#ja-exam-back')?.addEventListener('click', () => { japaneseExamState.active = false; japaneseExamState.finished = false; renderJapaneseExamPage(); });
+      return;
+    }
+
+    const q = questions[japaneseExamState.idx];
+    const chosen = japaneseExamState.answers[japaneseExamState.idx];
+    host.innerHTML = `
+      <div class="card-panel" style="max-width:760px;margin:auto">
+        <div class="drill-topbar">
+          <span><b>JLPT ${japaneseExamState.level.toUpperCase()}</b> · ${escapeHtml(q.section)} · ข้อ ${japaneseExamState.idx + 1}/${questions.length}</span>
+          <span class="streak-badge tabular-nums">⏱️ <b id="ja-exam-clock">${fmt(japaneseExamState.timeLeft)}</b></span>
+        </div>
+        <h3 style="margin:14px 0">${escapeHtml(q.prompt)}</h3>
+        ${q.audio ? `<button type="button" class="btn-primary" id="ja-exam-audio" style="margin-bottom:14px">🔊 ฟังเสียงภาษาญี่ปุ่น</button>` : ''}
+        <div class="lp-quiz-choices">
+          ${q.choices.map((c, i) => `<button type="button" class="lp-choice-btn ${chosen === i ? 'selected' : ''}" data-ja-opt="${i}">${escapeHtml(c)}</button>`).join('')}
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:14px">
+          <button type="button" class="btn-secondary" id="ja-exam-prev" ${japaneseExamState.idx === 0 ? 'disabled' : ''}>← ข้อก่อนหน้า</button>
+          ${japaneseExamState.idx + 1 === questions.length
+            ? `<button type="button" class="btn-primary" id="ja-exam-submit">ส่งข้อสอบ JLPT →</button>`
+            : `<button type="button" class="btn-primary" id="ja-exam-next">ข้อถัดไป →</button>`}
+        </div>
+      </div>
+    `;
+    host.querySelector('#ja-exam-audio')?.addEventListener('click', () => speak(q.audio));
+    host.querySelectorAll('[data-ja-opt]').forEach((b) => b.addEventListener('click', () => {
+      japaneseExamState.answers[japaneseExamState.idx] = Number(b.dataset.jaOpt);
+      renderJapaneseExamPage();
+    }));
+    host.querySelector('#ja-exam-prev')?.addEventListener('click', () => { japaneseExamState.idx--; renderJapaneseExamPage(); });
+    host.querySelector('#ja-exam-next')?.addEventListener('click', () => { japaneseExamState.idx++; renderJapaneseExamPage(); });
+    host.querySelector('#ja-exam-submit')?.addEventListener('click', finishJa);
   }
 
   // ---- INTERACTIVE PANDA COMPANION (宝宝 เป่าเปา) & CONFETTI ----
@@ -8419,7 +8719,20 @@ if (typeof window !== 'undefined') {
 
   // ---- PWA Service Worker & Install Prompt ----
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.register('/sw.js').then((registration) => {
+      // Ask the browser to check for the new cache/build without forcing a reload mid-session.
+      const updateResult = registration.update?.();
+      updateResult?.catch(() => {});
+      if (registration.waiting) window.dispatchEvent(new CustomEvent('nihao-sw-update', { detail: { registration } }));
+      registration.addEventListener('updatefound', () => {
+        const worker = registration.installing;
+        worker?.addEventListener('statechange', () => {
+          if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+            window.dispatchEvent(new CustomEvent('nihao-sw-update', { detail: { registration } }));
+          }
+        });
+      });
+    }).catch(() => {});
   }
   let deferredInstallPrompt = null;
   window.addEventListener('beforeinstallprompt', (e) => {
@@ -8528,13 +8841,26 @@ if (typeof window !== 'undefined') {
   const authState = {
     user: null,
     settings: null,
+    status: 'booting',
+    error: null,
+    lastChangedAt: null,
     syncing: false,
     lastSyncedAt: null,
     syncTimer: null,
     modalTab: 'login'
   };
 
+  function setAuthStatus(status, error = null) {
+    authState.status = status;
+    authState.error = error ? String(error) : null;
+    authState.lastChangedAt = Date.now();
+    if (typeof document !== 'undefined') document.documentElement.dataset.auth = status;
+    emitCore('auth-state', { status, error: authState.error, signedIn: Boolean(getActiveUser?.()) });
+  }
+
   // ---- Initial Render ----
+  registerCourseLoader('en', () => import('./languages/en/pack.js'));
+  registerCourseLoader('ja', () => import('./languages/ja/pack.js'));
   const initStats = computeGameStats();
   lastKnownXp = initStats.xp;
   lastKnownLevel = initStats.level;
@@ -8605,24 +8931,43 @@ if (typeof window !== 'undefined') {
         <h1 class="page-title">${escapeHtml(def.title || def.label || def.id)}</h1>
         ${def.desc ? `<p class="page-desc">${escapeHtml(def.desc)}</p>` : ''}
       </div></div>
-      <div class="feature-host" id="feature-host-${escapeHtml(def.id)}"></div>`;
+      <div class="feature-host${def.id === 'today' ? ' feature-host-today' : ''}" id="feature-host-${escapeHtml(def.id)}"></div>`;
     if (wrap) wrap.appendChild(panel);
+    emitCore('feature-tab-registered', { id: def.id });
     return { button: btn, panel, host: panel.querySelector('.feature-host') };
   }
 
-  function getExt(ns) {
-    if (!state.progress.ext || typeof state.progress.ext !== 'object') state.progress.ext = {};
-    if (!state.progress.ext[ns] || typeof state.progress.ext[ns] !== 'object') state.progress.ext[ns] = { updatedAt: 0 };
-    return state.progress.ext[ns];
+  function getActiveCourseId() {
+    return normalizeCourseId(state.progress?.activeCourse || 'zh');
+  }
+
+  function getExt(ns, explicitCourse) {
+    const cid = normalizeCourseId(explicitCourse || getActiveCourseId());
+    if (cid === 'zh') {
+      if (!state.progress.ext || typeof state.progress.ext !== 'object') state.progress.ext = {};
+      if (!state.progress.ext[ns] || typeof state.progress.ext[ns] !== 'object') state.progress.ext[ns] = { updatedAt: 0 };
+      return state.progress.ext[ns];
+    }
+    const slot = getCourseProgress(state.progress, cid);
+    if (!slot.ext || typeof slot.ext !== 'object') slot.ext = {};
+    if (!slot.ext[ns] || typeof slot.ext[ns] !== 'object') slot.ext[ns] = { updatedAt: 0 };
+    return slot.ext[ns];
   }
 
   function setExt(ns, patchOrFn, opts = {}) {
-    const cur = getExt(ns);
+    const cid = normalizeCourseId(opts.course || getActiveCourseId());
+    const cur = getExt(ns, cid);
     const next = typeof patchOrFn === 'function' ? (patchOrFn(cur) || cur) : Object.assign(cur, patchOrFn);
     next.updatedAt = Date.now();
-    state.progress.ext[ns] = next;
+    if (cid === 'zh') {
+      state.progress.ext[ns] = next;
+      syncRootToCourseSlot(state.progress, 'zh');
+    } else {
+      const slot = getCourseProgress(state.progress, cid);
+      slot.ext[ns] = next;
+    }
     if (opts.save === false) {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.progress)); } catch { /* ignore */ }
+      scheduleProgressPersist(240);
       scheduleCloudSync();
     } else {
       saveProgress(opts.reason || '');
@@ -8630,9 +8975,92 @@ if (typeof window !== 'undefined') {
     return next;
   }
 
+  function setCourse(courseId, { silent = false } = {}) {
+    const prev = getActiveCourseId();
+    const next = normalizeCourseId(courseId);
+    syncRootToCourseSlot(state.progress, prev);
+    state.progress.activeCourse = next;
+    getCourseProgress(state.progress, next);
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.course = next;
+    }
+    scheduleProgressPersist(160);
+    scheduleCloudSync();
+    const adapter = getLanguageAdapter(next);
+    emitCore('course', { course: next, prevCourse: prev, adapter });
+    if (next !== 'zh') {
+      ensureCoursePackLoaded(next)
+        .then((pack) => emitCore('course:loaded', { course: next, pack }))
+        .catch(() => emitCore('course:loaded', { course: next, pack: null }));
+    }
+    if (!silent) {
+      const uiLang = (typeof document !== 'undefined' && document.documentElement.dataset.lang) || 'th';
+      showToast(translateKey('course.switched', { course: `${adapter.flag} ${adapter.name[uiLang === 'en' ? 'en' : 'th']}` }, uiLang));
+    }
+    return adapter;
+  }
+
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.course = getActiveCourseId();
+  }
+
+  // Register default Mandarin (`zh`) CoursePack bridge so tabs & plugins can call `core.getActiveCourseData()`
+  const buildDefaultZhPack = () => ({
+    vocab: allVocabWords,
+    writingTargets: Array.isArray(WS?.writingChars) ? WS.writingChars.map((c) => c.char || c.hz || c) : [],
+    roleplays: TUTOR_SCENARIOS,
+    raw: { DATA, CHART, WS, PLAN, ENG, L2, PRO, FUN }
+  });
+
+  function recordLearningEvent(event = {}) {
+    const cid = normalizeCourseId(event.course || getActiveCourseId());
+    const current = getExt('learning-os', cid) || {};
+    const events = Array.isArray(current.events) ? current.events : [];
+    const nextEvent = event.id ? event : makeLearningEvent({ course: cid, type: event.type || 'unknown', payload: event.payload || {} });
+    setExt('learning-os', { events: [...events, nextEvent].slice(-200), lastEvent: nextEvent }, { course: cid, save: false, reason: `learning-os-${nextEvent.type}` });
+    return nextEvent;
+  }
+
   window.NihaoCore = {
-    version: 1,
+    version: 2,
     state,
+    // Multi-language Phase 1 & Phase 2 contracts
+    ui: SharedUi,
+    get activeCourse() { return getActiveCourseId(); },
+    get langAdapter() { return getLanguageAdapter(getActiveCourseId()); },
+    getLanguageAdapter,
+    listLanguageAdapters,
+    buildAdaptivePlan,
+    summarizeSkillAttempts,
+    getPronunciationCoach,
+    buildCourseDay,
+    evaluateCourseMastery,
+    computeCourseWeaknesses,
+    getCourseMissionPack,
+    build90DayCurriculum,
+    summarizeCourseLearning,
+    getCourseExamPlan,
+    LEARNING_OS_WAVES,
+    validateCourseStudioPack,
+    buildSkillGraph,
+    scheduleAdaptiveFsrs,
+    gradePronunciationAttempt,
+    buildMissionWorld,
+    buildCertification,
+    buildLearningOsSnapshot,
+    makeLearningEvent,
+    recordLearningEvent,
+    setCourse,
+    getCourseProgress: (cid) => getCourseProgress(state.progress, cid || getActiveCourseId()),
+    registerCoursePack,
+    registerCourseLoader,
+    ensureCoursePackLoaded,
+    getActiveCourseData: (explicitCourse) => getCoursePack(explicitCourse || getActiveCourseId(), buildDefaultZhPack),
+    lexeme: { normalize: normalizeLexeme, getScript, getReading, getMeaning },
+    t(key, params = {}, explicitLang) {
+      const uiLang = explicitLang || (typeof document !== 'undefined' && document.documentElement.dataset.lang) || 'th';
+      return translateKey(key, params, uiLang);
+    },
     data: { DATA, CHART, WS, PLAN, ENG, L2, PRO, FUN },
     get lexicon() { return LEXICON; },
     ensureLexiconLoaded,
@@ -8653,6 +9081,7 @@ if (typeof window !== 'undefined') {
     stripToneMarks,
     shuffleArray,
     speak,
+    preloadSpeech,
     speakThai,
     stopSpeech,
     playChime,
@@ -8699,10 +9128,60 @@ if (typeof window !== 'undefined') {
       }
     }
   };
+  // If a learner last used English, hydrate its lazy pack during boot before
+  // course-aware tabs render. Legacy Mandarin tabs are not valid English entry
+  // points, so land on the English Today Hub after the pack is ready.
+  if (getActiveCourseId() !== 'zh') {
+    const bootCourse = getActiveCourseId();
+    ensureCoursePackLoaded(bootCourse).then((pack) => {
+      emitCore('course:loaded', { course: bootCourse, pack });
+      if (state.activeTab === 'plan' || state.activeTab === 'writing') switchTab('today');
+    }).catch(() => {});
+  }
+  initPerformanceMonitor({
+    appVersion: String(window.NihaoCore.version),
+    onEvent(event) {
+      try {
+        if (localStorage.getItem('nihao-telemetry') === 'off') return;
+        const detail = [event.name, event.ms].filter(Boolean).join(':').slice(0, 160);
+        fetch('/api/analytics/event', {
+          method: 'POST', credentials: 'same-origin', keepalive: true,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ eventType: `perf.${event.type}`.slice(0, 48), detail })
+        }).catch(() => {});
+      } catch { /* optional telemetry */ }
+    }
+  });
+  // Lazy-mount Pinyin 3-Axis Lab & HSK 1-3/HSKK Hub right after initial paint so main bundle stays ultra-lean!
+  setTimeout(() => {
+    import('./core/pinyin-chart-lab.js').then((m) => m.initPinyinChartSpeakingLab(window.NihaoCore)).catch(() => {});
+    import('./modules/hsk-exam-hub.js').then((m) => {
+      upgradedMockHub = m.mountUpgradedMockExamHub(window.NihaoCore);
+      if (state.activeTab === 'mock' && getActiveCourseId() === 'zh') upgradedMockHub?.render();
+    }).catch(() => {});
+  }, 120);
   // Load feature plugins lazily as a separate chunk
+  let featuresReady = false;
+  const markFeaturesReady = (detail = {}) => {
+    if (featuresReady) return;
+    featuresReady = true;
+    emitCore('features-ready', detail);
+  };
   import('./features/index.js')
-    .then(() => emitCore('features-ready', {}))
-    .catch(err => console.error('[features] failed to load', err));
+    .then(({ ready }) => ready)
+    .then(() => markFeaturesReady({}))
+    .catch(err => {
+      console.error('[features] failed to load', err);
+      markFeaturesReady({ degraded: true, error: String(err?.message || err) });
+    });
+  // A broken optional feature must never leave the shell on the legacy Plan
+  // screen with dead navigation/auth controls.
+  setTimeout(() => {
+    if (!featuresReady) {
+      console.error('[features] boot timeout; continuing in degraded mode');
+      markFeaturesReady({ degraded: true, timeout: true });
+    }
+  }, 4500);
 
   // ---- NETLIFY IDENTITY / FIREBASE GOOGLE AUTH + CLOUD SYNC ----
 
@@ -8729,6 +9208,7 @@ if (typeof window !== 'undefined') {
     const dot = document.getElementById('header-auth-dot');
     const btn = document.getElementById('header-auth-btn');
     if (!label || !dot || !btn) return;
+    btn.setAttribute('aria-busy', authState.syncing ? 'true' : 'false');
     const u = getActiveUser();
     if (u) {
       const name = u.user_metadata?.full_name || u.email?.split('@')[0] || 'บัญชีของฉัน';
@@ -8750,85 +9230,28 @@ if (typeof window !== 'undefined') {
     );
   }
 
-  function mergeCloudProgress(localP, cloudP) {
-    const merged = mergeCloudProgressData(localP, cloudP);
-    ensureTodayDaily(merged);
-    return merged;
-  }
-
-  async function pushCloudProgress(silent = true) {
-    if (!isUserSignedIn() || !isCloudAuthOrigin()) return;
-    authState.syncing = true;
-    updateAuthButton();
-    try {
-      const res = await fetch('/api/me/progress', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ progress: state.progress })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.ok) {
-        authState.lastSyncedAt = data.updatedAt || new Date().toISOString();
-        if (!silent) showToast('ซิงก์ข้อมูลลงฐานข้อมูลเรียบร้อย!', '', false);
-      } else if (!silent) {
-        showToast(data.error || 'ไม่สามารถซิงก์ข้อมูลได้', '', false);
-      }
-    } catch {
-      if (!silent) showToast('เชื่อมต่อฐานข้อมูลไม่ได้ชั่วคราว', '', false);
-    } finally {
-      authState.syncing = false;
-      updateAuthButton();
+  const cloudSync = createCloudSync({
+    authState,
+    state,
+    storageKey: STORAGE_KEY,
+    progressQueue: progressSyncQueue,
+    isSignedIn: isUserSignedIn,
+    isCloudOrigin: isCloudAuthOrigin,
+    updateAuthButton,
+    ensureTodayDaily,
+    computeStats: computeGameStats,
+    updateDashboard,
+    emit: emitCore,
+    renderVocab,
+    renderProfilePage,
+    renderTutorPage,
+    showToast,
+    setLastKnownStats(stats) {
+      lastKnownXp = stats.xp;
+      lastKnownLevel = stats.level;
     }
-  }
-
-  function scheduleCloudSync() {
-    if (!isUserSignedIn() || !isCloudAuthOrigin()) return;
-    if (authState.syncTimer) clearTimeout(authState.syncTimer);
-    authState.syncTimer = setTimeout(() => {
-      authState.syncTimer = null;
-      pushCloudProgress(true);
-    }, 1200);
-  }
-
-  async function pullCloudProgress(silent = true) {
-    if (!isUserSignedIn() || !isCloudAuthOrigin()) return;
-    authState.syncing = true;
-    updateAuthButton();
-    try {
-      const res = await fetch('/api/me/progress', { credentials: 'same-origin' });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.ok) {
-        if (data.progress && typeof data.progress === 'object' && Object.keys(data.progress).length > 0) {
-          const statsBefore = computeGameStats();
-          state.progress = mergeCloudProgress(state.progress, data.progress);
-          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.progress)); } catch { /* ignore */ }
-          authState.lastSyncedAt = data.updatedAt || new Date().toISOString();
-          const statsAfter = computeGameStats();
-          lastKnownXp = statsAfter.xp;
-          lastKnownLevel = statsAfter.level;
-          updateDashboard();
-          emitCore('cloud-synced', { progress: state.progress, stats: statsAfter });
-          if (state.activeTab === 'vocab') renderVocab();
-          if (state.activeTab === 'profile') renderProfilePage();
-          if (state.activeTab === 'tutor') renderTutorPage();
-
-          if (!silent) {
-            showToast(`ซิงก์ข้อมูลสำเร็จ! ระดับของคุณคือ LV.${statsAfter.level}`, `${statsAfter.xp.toLocaleString()} XP`, statsAfter.level > statsBefore.level);
-          } else if (statsAfter.level > statsBefore.level) {
-            showToast(`ซิงก์ข้อมูลจากอุปกรณ์อื่นสำเร็จ! ปรับขึ้นเป็น LV.${statsAfter.level}`, `+${statsAfter.xp - statsBefore.xp} XP`, true);
-          }
-        }
-        // Push merged state back so both devices stay completely in sync
-        await pushCloudProgress(true);
-      }
-    } catch {
-      // Ignore offline errors
-    } finally {
-      authState.syncing = false;
-      updateAuthButton();
-    }
-  }
+  });
+  const { merge: mergeCloudProgress, push: pushCloudProgress, pull: pullCloudProgress, schedule: scheduleCloudSync } = cloudSync;
 
   // Multi-device foreground auto-sync: re-pull whenever device wakes up, switches tab, or refocuses
   if (typeof document !== 'undefined') {
@@ -8932,7 +9355,7 @@ if (typeof window !== 'undefined') {
           <button type="button" class="btn-secondary vb-modal-close" id="vb-modal-close">✕ ปิด</button>
         </div>
         <p style="margin:0 0 12px;font-size:13px;color:var(--sys-label-2)">
-          ล็อกอินเพื่อเก็บความคืบหน้า คำศัพท์ที่สะสม SRS และโน้ตลงฐานข้อมูล <b>Postgres</b> ซิงก์อัตโนมัติระหว่างคอมและ iPad
+          ล็อกอินเพื่อเก็บความคืบหน้า คำศัพท์ที่สะสม FSRS และโน้ตลงฐานข้อมูล <b>Cloud Firestore</b> ซิงก์อัตโนมัติระหว่างคอม มือถือ และ iPad
         </p>
 
         ${googleEnabled ? `
@@ -8957,7 +9380,7 @@ if (typeof window !== 'undefined') {
           </button>
         </form>
 
-        ${!authState.settings ? `
+        ${!isFirebaseHost && !authState.settings ? `
           <div class="vq-warn" style="margin-top:12px;font-size:12px">
             หากยังกดสมัครไม่ได้ ให้เจ้าของเว็บไปกด <b>Enable Identity</b> (และเปิด Google Provider) 1 ครั้งที่ Netlify Dashboard → Identity
           </div>
@@ -9026,17 +9449,26 @@ if (typeof window !== 'undefined') {
         if (subBtn) subBtn.disabled = false;
       }
     });
+    window.addEventListener('online', () => {
+      if (isUserSignedIn()) pullCloudProgress(true);
+    });
   }
 
   async function initCloudAuth() {
-    if (isCloudAuthOrigin() && !authState.settings) {
+    setAuthStatus('loading');
+    const isFirebaseHost = /\.web\.app$|\.firebaseapp\.com$|\.run\.app$/.test(window.location.hostname);
+    if (!isFirebaseHost && isCloudAuthOrigin() && !authState.settings) {
       try {
         const sRes = await fetch('/.netlify/identity/settings');
         if (sRes.ok) authState.settings = await sRes.json();
       } catch { /* ignore */ }
     }
     const auth = window.NetlifyAuth;
-    if (!auth) return;
+    if (!auth) {
+      setAuthStatus('unavailable', 'auth-provider-not-found');
+      updateAuthButton();
+      return;
+    }
     try {
       if (typeof auth.handleAuthCallback === 'function') {
         await auth.handleAuthCallback().catch(() => null);
@@ -9054,8 +9486,10 @@ if (typeof window !== 'undefined') {
         if (state.activeTab === 'profile') renderProfilePage();
         await pullCloudProgress();
       }
+      setAuthStatus(authState.user ? 'signed-in' : 'ready');
     } catch {
       // Ignore if Identity not enabled yet
+      setAuthStatus('error', 'auth-initialization-failed');
     }
   }
 

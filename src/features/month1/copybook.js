@@ -233,6 +233,8 @@ function renderReportBox(core, host) {
 
 export function renderCopybookTab(core, host) {
   if (!host) return;
+  if (core.activeCourse === 'en') return renderEnglishCopybook(core, host);
+  if (core.activeCourse === 'ja') return renderJapaneseCopybook(core, host);
   const activeText = cbState.customText.trim()
     ? cbState.customText
     : (PRESET_DECKS.find(d => d.id === cbState.deckId)?.chars || PRESET_DECKS[0].chars);
@@ -471,4 +473,120 @@ export function renderCopybookTab(core, host) {
     core.spawnConfetti(20);
     core.pandaSay('写得真好看! ลายมือสวยมาก!');
   });
+}
+
+function renderEnglishCopybook(core, host) {
+  const pack = core.getActiveCourseData?.() || {};
+  const words = (pack.vocab || []).slice(0, 12);
+  host.innerHTML = `<div class="card-panel m1-cb-toolbar"><div class="m1-cb-row"><strong>✍️ English Spelling & Collocation Penmanship</strong><span class="m1-muted">ตาราง four-line สำหรับฝึกสะกดและวลี</span></div><div class="m1-cb-controls"><input id="m1-cb-en-custom" class="vb-search" style="flex:1" placeholder="พิมพ์คำหรือวลีอังกฤษ" value="${core.escapeHtml(core.getExt('month1')?.englishCopyText || '')}"><button type="button" class="btn-primary" id="m1-cb-en-start">เริ่มฝึก</button></div></div><div class="card-panel" style="margin-top:12px"><div class="m1-chip-row">${words.map(w => `<button type="button" class="m1-chip" data-en-word="${core.escapeHtml(w.script)}">${core.escapeHtml(w.script)}</button>`).join('')}</div><div id="m1-cb-en-sheet" style="margin-top:14px"></div></div>`;
+  const draw = (text) => { const value = text || words.map(w => w.script).slice(0, 5).join(' · '); host.querySelector('#m1-cb-en-sheet').innerHTML = value.split(/\s*[·,]\s*/).filter(Boolean).map((word) => `<div style="border-bottom:2px solid #93c5fd;font-size:28px;letter-spacing:2px;padding:12px 8px;font-family:ui-rounded,Arial,sans-serif">${core.escapeHtml(word)}</div>`).join(''); };
+  host.querySelector('#m1-cb-en-start')?.addEventListener('click', () => { const text = host.querySelector('#m1-cb-en-custom')?.value || ''; core.setExt('month1', { englishCopyText: text }, { save: false, reason: 'english-copybook-text' }); draw(text); });
+  host.querySelectorAll('[data-en-word]').forEach((b) => b.addEventListener('click', () => { const input = host.querySelector('#m1-cb-en-custom'); input.value = b.dataset.enWord; draw(input.value); }));
+  draw('');
+}
+
+const JA_PRESET_DECKS = [
+  { id: 'hira-a-ko', label: 'あ–こ ฮิรางานะวรรคแรก', chars: 'あいうえおかきくけこ' },
+  { id: 'hira-sa-to', label: 'さ–と ฮิรางานะชุด 2', chars: 'さしすせそたちつてと' },
+  { id: 'kata-a-ko', label: 'ア–コ คาตาคานะพื้นฐาน', chars: 'アイウエオカキクケコ' },
+  { id: 'kanji-n5', label: '漢字 คันจิ N5 พื้นฐาน', chars: '日本山川水火人先生駅' }
+];
+
+function renderJapaneseCopybook(core, host) {
+  const pack = core.getActiveCourseData?.('ja') || {};
+  const kanaMap = new Map((pack.raw?.kana || []).flatMap((k) => [[k.hira, k], [k.kata, k]]));
+  let activeDeck = 'hira-a-ko';
+  let custom = '';
+
+  const paint = () => {
+    const raw = custom.trim() || JA_PRESET_DECKS.find((d) => d.id === activeDeck)?.chars || JA_PRESET_DECKS[0].chars;
+    const chars = core.langAdapter?.extractWritingTargets?.(raw, 10) || [...raw].slice(0, 10);
+    const ctrls = new Map();
+
+    host.innerHTML = `
+      <div class="card-panel m1-cb-toolbar">
+        <div class="m1-cb-row">
+          <div class="m1-chip-row">
+            ${JA_PRESET_DECKS.map((d) => `<button type="button" class="m1-chip ${!custom && activeDeck === d.id ? 'active' : ''}" data-ja-deck="${d.id}">${core.escapeHtml(d.label)}</button>`).join('')}
+          </div>
+        </div>
+        <div class="m1-cb-controls">
+          <input type="text" id="m1-cb-ja-custom" class="vb-search" style="flex:1;min-width:180px" placeholder="พิมพ์ฮิรางานะ คาตาคานะ หรือคันจิเอง เช่น こんにちは日本..." value="${core.escapeHtml(custom)}">
+          <button type="button" class="btn-secondary m1-mini-btn" id="m1-cb-ja-clear">🧹 ล้างทั้งหน้า</button>
+          <button type="button" class="btn-secondary m1-mini-btn" id="m1-cb-ja-print">🖨️ พิมพ์ A4</button>
+          <button type="button" class="btn-primary m1-mini-btn" id="m1-cb-ja-done">✓ คัดจบหน้า (+20 XP)</button>
+        </div>
+      </div>
+      <div class="card-panel m1-cb-sheet">
+        ${chars.map((ch, rIdx) => {
+          const kInfo = kanaMap.get(ch);
+          return `
+            <div class="m1-cb-char-row">
+              <div class="m1-cb-meta">
+                <div class="m1-cb-ref hanzi-font">${core.escapeHtml(ch)}</div>
+                <div class="m1-cb-meta-info">
+                  <div class="m1-py">${core.escapeHtml(kInfo ? kInfo.romaji : 'Kanji')}</div>
+                  <div class="m1-muted" style="font-size:11.5px">${core.escapeHtml(kInfo ? kInfo.th : 'อักษรญี่ปุ่น')}</div>
+                  <button type="button" class="btn-secondary m1-tiny-btn" style="margin-top:4px" data-ja-cb-say="${core.escapeHtml(ch)}">🔊</button>
+                </div>
+              </div>
+              <div class="m1-cb-cells">
+                ${Array.from({ length: 6 }).map((_, cIdx) => `
+                  <div class="m1-cb-cell grid-tian">
+                    ${cIdx < 2 ? `<span class="m1-cb-ghost hanzi-font" aria-hidden="true">${core.escapeHtml(ch)}</span>` : ''}
+                    <canvas class="m1-cb-canvas" data-jrow="${rIdx}" data-jcol="${cIdx}" width="168" height="168"></canvas>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+    host.querySelectorAll('.m1-cb-canvas').forEach((canvas) => {
+      const ctx = canvas.getContext('2d');
+      const key = `${canvas.dataset.jrow}-${canvas.dataset.jcol}`;
+      let drawing = false;
+      const getPt = (e) => {
+        const r = canvas.getBoundingClientRect();
+        return { x: ((e.clientX - r.left) / r.width) * canvas.width, y: ((e.clientY - r.top) / r.height) * canvas.height };
+      };
+      canvas.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        canvas.setPointerCapture?.(e.pointerId);
+        drawing = true;
+        const p = getPt(e);
+        ctx.strokeStyle = '#111827';
+        ctx.lineWidth = 7;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+      });
+      canvas.addEventListener('pointermove', (e) => {
+        if (!drawing) return;
+        const p = getPt(e);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+      });
+      const stop = () => { drawing = false; };
+      canvas.addEventListener('pointerup', stop);
+      canvas.addEventListener('pointercancel', stop);
+      ctrls.set(key, () => ctx.clearRect(0, 0, canvas.width, canvas.height));
+    });
+
+    host.querySelectorAll('[data-ja-deck]').forEach((b) => b.addEventListener('click', () => { activeDeck = b.dataset.jaDeck; custom = ''; paint(); }));
+    host.querySelector('#m1-cb-ja-custom')?.addEventListener('change', (e) => { custom = e.target.value; paint(); });
+    host.querySelectorAll('[data-ja-cb-say]').forEach((b) => b.addEventListener('click', () => core.speak(b.dataset.jaCbSay)));
+    host.querySelector('#m1-cb-ja-clear')?.addEventListener('click', () => ctrls.forEach((fn) => fn()));
+    host.querySelector('#m1-cb-ja-print')?.addEventListener('click', () => window.print());
+    host.querySelector('#m1-cb-ja-done')?.addEventListener('click', () => {
+      core.addXp?.(20, 'ja-copybook-finish');
+      core.playChime?.('ok');
+      core.spawnConfetti?.(18);
+      core.showToast?.('คัดอักษรญี่ปุ่นจบหน้าแล้ว! 素晴らしい! (+20 XP)', '+20 XP');
+    });
+  };
+  paint();
 }

@@ -2,6 +2,7 @@
 import { ROLEPLAY_SCENARIOS } from './data.js';
 import { matchOfflineRoleplay, buildOfflineFeedback } from './scoring.js';
 import { startSpeechRecognition, hasSpeechRecognition, addToReviewQueue, handleAiError } from './speech.js';
+import { postStreamingAiJson } from '../../core/ai-stream.js';
 
 /**
  * Reusable Feedback Report Renderer (#3) — used by both Roleplay and Free Talk.
@@ -173,12 +174,33 @@ export function createRoleplayController(core) {
     let reply = null;
     if (core.aiStatus?.configured && core.isSignedIn?.()) {
       const history = state.messages.slice(0, -1).map((m) => ({ role: m.role, text: m.text }));
-      const res = await core.api('/api/ai/speak', {
-        mode: 'roleplay',
-        scenario: { title: sc.title, aiRole: sc.aiRole, brief: sc.brief, goals: sc.goals.map((g) => g.text) },
-        history,
-        message: clean
-      });
+      state.streamPartial = null;
+      const res = await postStreamingAiJson(
+        '/api/ai/speak',
+        {
+          mode: 'roleplay',
+          scenario: { title: sc.title, aiRole: sc.aiRole, brief: sc.brief, goals: sc.goals.map((g) => g.text) },
+          history,
+          message: clean
+        },
+        {
+          onPartial(partial) {
+            state.streamPartial = partial;
+            const hzEl = host.querySelector('#ss-rp-stream-hz');
+            const pyEl = host.querySelector('#ss-rp-stream-py');
+            const thEl = host.querySelector('#ss-rp-stream-th');
+            if (hzEl && partial.hz) hzEl.textContent = partial.hz;
+            if (pyEl && partial.py) pyEl.textContent = partial.py;
+            if (thEl && partial.th) thEl.textContent = partial.th;
+            const logBox = host.querySelector('#ss-rp-log');
+            if (logBox) logBox.scrollTop = logBox.scrollHeight;
+          },
+          onFirstSentence(firstHz) {
+            core.preloadSpeech?.([firstHz]);
+          }
+        }
+      );
+      state.streamPartial = null;
       if (res.ok && res.data?.reply) {
         reply = res.data.reply;
       } else if (res.status === 401 || res.status === 429) {
@@ -319,7 +341,13 @@ export function createRoleplayController(core) {
               <button type="button" class="btn-secondary ss-rp-play" data-idx="${i}" style="margin-top:6px;padding:4px 8px;font-size:12px">🔊 ฟัง</button>
             </div>
           `).join('')}
-          ${state.busy ? '<div class="ss-muted">กำลังตอบกลับ...</div>' : ''}
+          ${state.busy ? `
+            <div class="ss-bubble ss-bubble-ai" id="ss-rp-stream">
+              <div class="ss-hz hanzi-font" id="ss-rp-stream-hz">${esc(state.streamPartial?.hz || 'กำลังตอบกลับ...')}</div>
+              <div class="ss-py" id="ss-rp-stream-py">${esc(state.streamPartial?.py || '')}</div>
+              <div class="ss-th" id="ss-rp-stream-th">${esc(state.streamPartial?.th || '')}</div>
+            </div>
+          ` : ''}
         </div>
 
         ${hintHtml}

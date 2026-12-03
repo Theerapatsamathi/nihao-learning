@@ -60,12 +60,13 @@ export async function translateInstant(text, target = 'th', source = '') {
   return data;
 }
 
-export async function evaluateSpeakingAudio({ audioBlob, targetHz = '', targetPy = '', targetTh = '', context = '', mode = 'coach', lang = 'th' } = {}) {
+export async function evaluateSpeakingAudio({ audioBlob, targetHz = '', targetPy = '', targetTh = '', context = '', mode = 'coach', lang = 'th', course = '' } = {}) {
   const audio = await blobToBase64(audioBlob);
+  const activeCourse = course || (typeof window !== 'undefined' && window.NihaoCore?.activeCourse) || 'zh';
   const res = await fetch('/api/ai/speak-audio', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Nihao-Lang': lang },
-    body: JSON.stringify({ audio, targetHz, targetPy, targetTh, context, mode, lang })
+    headers: { 'Content-Type': 'application/json', 'X-Nihao-Lang': lang, 'X-Nihao-Course': activeCourse },
+    body: JSON.stringify({ audio, targetHz, targetPy, targetTh, context, mode, lang, course: activeCourse })
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) {

@@ -4,6 +4,7 @@
 
 import { openWordPopover } from './word-popover.js';
 import { esc, toggleStarWord } from './utils.js';
+import { enAdapter } from '../../languages/en/adapter.js';
 
 export const PRESET_IMPORTS = [
   {
@@ -187,6 +188,8 @@ export function buildDuelQuestionsFromTokens(segmentedLines) {
 }
 
 export function renderSmartImporterSection(core, host) {
+  if (core.activeCourse === 'en') return renderEnglishImporter(core, host);
+  if (core.activeCourse === 'ja') return renderJapaneseImporter(core, host);
   const state = {
     title: PRESET_IMPORTS[0].title,
     rawText: PRESET_IMPORTS[0].text,
@@ -384,4 +387,78 @@ export function renderSmartImporterSection(core, host) {
 
   draw();
   return () => core?.stopSpeech?.();
+}
+
+function renderEnglishImporter(core, host) {
+  const pack = core.getActiveCourseData?.() || {};
+  const presets = [{ label: '🎵 Pop song snippet', text: 'I am looking forward to the weekend. Let us catch up soon.' }, { label: '🎤 TED-style snippet', text: 'Although the problem is complex, we can work out a practical solution.' }, { label: '💼 Workplace email', text: 'Could you please follow up with the client and touch base tomorrow?' }];
+  const state = { text: presets[0].text };
+  const draw = () => {
+    const tokens = enAdapter.segmentText(state.text, pack.phraseSet);
+    host.innerHTML = `<div class="gr-card"><div class="gr-between"><div><h3 class="gr-title">🇬🇧 English Smart Importer</h3><p class="gr-sub">วางเพลง TED หรืออีเมล แล้วระบบจะแยกคำ/วลีหลายคำเป็น clickable chunks</p></div><span class="gr-badge">${tokens.filter(t => t.isWord).length} tokens</span></div><div class="gr-row">${presets.map((p, i) => `<button type="button" class="btn-secondary" data-en-preset="${i}">${esc(core, p.label)}</button>`).join('')}</div><textarea id="gr-en-text" class="vb-search" rows="4" style="width:100%;font-size:15px;line-height:1.5">${esc(core, state.text)}</textarea><button type="button" class="btn-primary" id="gr-en-analyze">✨ วิเคราะห์ข้อความ</button></div><div class="gr-card" style="margin-top:12px"><strong>📖 Phrase-aware reader</strong><div style="line-height:2.2;margin-top:10px">${tokens.map((t, i) => t.isPhrase ? `<button type="button" class="gr-tok" data-en-token="${i}"><span class="gr-tok-zh latin-font">${esc(core, t.text)}</span></button>` : `<span style="margin-right:4px">${esc(core, t.text)}</span>`).join('')}</div></div>`;
+    host.querySelectorAll('[data-en-preset]').forEach((b) => b.addEventListener('click', () => { state.text = presets[Number(b.dataset.enPreset)].text; draw(); }));
+    host.querySelector('#gr-en-analyze')?.addEventListener('click', () => { state.text = host.querySelector('#gr-en-text')?.value || ''; draw(); });
+    host.querySelectorAll('[data-en-token]').forEach((b) => b.addEventListener('click', () => core.speak(tokens[Number(b.dataset.enToken)]?.text || '', 'en-US')));
+  };
+  draw();
+}
+
+function renderJapaneseImporter(core, host) {
+  const pack = core.getActiveCourseData?.('ja') || {};
+  const vocabMap = new Map([...(pack.vocab || []), ...(pack.phrases || [])].map((v) => [v.script, v]));
+  const presets = [
+    { label: '🎬 ประโยคฮิตจากอนิเมะ', text: 'にほんへいきたいです。ちょっとまってください。' },
+    { label: '🍜 บทสนทนาร้านราเม็ง', text: 'すみません、ラーメンとおちゃをください。とてもおいしいです！' },
+    { label: '🚅 เดินทางในโตเกียว', text: 'でんしゃでとうきょうへいきます。えきはどこですか。' }
+  ];
+  const state = { text: presets[0].text };
+  const draw = () => {
+    const tokens = core.langAdapter?.segmentText ? core.langAdapter.segmentText(state.text) : [{ text: state.text, isWord: true }];
+    host.innerHTML = `
+      <div class="gr-card">
+        <div class="gr-between">
+          <div>
+            <h3 class="gr-title">🇯🇵 แกะเนื้อเพลง J-Pop & ซับอนิเมะ (Japanese Segmenter)</h3>
+            <p class="gr-sub">ตัดคำภาษาญี่ปุ่นอัตโนมัติ แตะคำเพื่อฟังเสียงอ่านและดูโรมันจิ/คำแปล</p>
+          </div>
+          <span class="gr-badge">${tokens.filter((t) => t.isWord).length} คำ</span>
+        </div>
+        <div class="gr-row">${presets.map((p, i) => `<button type="button" class="btn-secondary" data-ja-preset="${i}">${esc(core, p.label)}</button>`).join('')}</div>
+        <textarea id="gr-ja-text" class="vb-search" rows="4" style="width:100%;font-size:16px;line-height:1.6">${esc(core, state.text)}</textarea>
+        <div class="gr-row">
+          <button type="button" class="btn-primary" id="gr-ja-analyze">✨ ตัดคำญี่ปุ่น</button>
+          <button type="button" class="btn-secondary" id="gr-ja-say-all">🔊 ฟังทั้งประโยค</button>
+        </div>
+      </div>
+      <div class="gr-card" style="margin-top:12px">
+        <strong>📖 แตะที่คำเพื่อฟังเสียงและดูความหมาย</strong>
+        <div style="line-height:2.4;margin-top:10px">
+          ${tokens.map((t, i) => {
+            if (!t.isWord) return `<span>${esc(core, t.text)}</span>`;
+            const hit = vocabMap.get(t.text);
+            return `<button type="button" class="gr-tok" data-ja-tok="${i}" title="${esc(core, hit ? `${hit.reading} · ${hit.th}` : 'แตะเพื่อฟังเสียง')}">
+              ${hit?.reading ? `<span class="gr-tok-py">${esc(core, hit.reading)}</span>` : ''}
+              <span class="gr-tok-zh hanzi-font">${esc(core, t.text)}</span>
+            </button>`;
+          }).join('')}
+        </div>
+        <div id="gr-ja-info" class="m1-muted" style="margin-top:8px;font-size:13px">แตะคำด้านบนเพื่อดูคำอ่านโรมันจิและความหมายภาษาไทย</div>
+      </div>
+    `;
+    host.querySelectorAll('[data-ja-preset]').forEach((b) => b.addEventListener('click', () => { state.text = presets[Number(b.dataset.jaPreset)].text; draw(); }));
+    host.querySelector('#gr-ja-analyze')?.addEventListener('click', () => { state.text = host.querySelector('#gr-ja-text')?.value || ''; draw(); });
+    host.querySelector('#gr-ja-say-all')?.addEventListener('click', () => core.speak(state.text));
+    host.querySelectorAll('[data-ja-tok]').forEach((b) => b.addEventListener('click', () => {
+      const tok = tokens[Number(b.dataset.jaTok)];
+      if (!tok) return;
+      core.speak(tok.text);
+      const hit = vocabMap.get(tok.text);
+      const infoEl = host.querySelector('#gr-ja-info');
+      if (infoEl) {
+        const rom = hit?.reading || core.langAdapter?.normalizeReading?.(tok.text) || '';
+        infoEl.innerHTML = `🔊 <b>${esc(core, tok.text)}</b> ${rom ? `(${esc(core, rom)})` : ''} — ${esc(core, hit?.th || 'กดฟังการออกเสียงญี่ปุ่น')}`;
+      }
+    }));
+  };
+  draw();
 }

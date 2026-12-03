@@ -1,19 +1,49 @@
 // Snap & Learn Camera (ถ่ายรูปเมนูอาหาร / ป้ายร้านจีน แปลและสอนสั่งจริงด้วย Gemini Vision)
 import { esc, toggleStarWord } from './utils.js';
 
-const DEMO_SNAP = {
-  sceneTitle: '🍜 ตัวอย่างเมนูร้านบะหมี่และชานมจีน',
-  contextTip: 'เวลาสั่งอาหารในร้านจีน ใช้โครงสร้าง "我要一份... (ขอ... 1 ที่)" หรือชี้เมนูแล้วพูดว่า "这个一个 (อันนี้ 1 ที่)" ได้เลย!',
-  items: [
-    { hz: '红烧牛肉面', py: 'hóngshāo niúròumiàn', th: 'บะหมี่เนื้อตุ๋นน้ำแดง', note: 'เมนูยอดฮิต รสกลมกล่อมไม่เผ็ดมาก' },
-    { hz: '小笼包', py: 'xiǎolóngbāo', th: 'เสี่ยวหลงเปา (ซาลาเปาน้ำซุป)', note: 'ระวังน้ำซุปร้อนด้านในตอนกัดคำแรก!' },
-    { hz: '珍珠奶茶', py: 'zhēnzhū nǎichá', th: 'ชานมไข่มุก', note: 'สั่งหวานน้อยพูดว่า 半糖 (bàntáng)' },
-    { hz: '微辣', py: 'wēilà', th: 'เผ็ดน้อย', note: 'ถ้าไม่กินเผ็ดเลยให้พูดว่า 不要辣 (bú yào là)' }
-  ],
-  orderPhrases: [
-    { hz: '老板，我要一碗红烧牛肉面，微辣！', py: 'Lǎobǎn, wǒ yào yì wǎn hóngshāo niúròumiàn, wēilà!', th: 'เถ้าแก่ ขอเตี๋ยวเนื้อตุ๋น 1 ชาม เผ็ดน้อยครับ/ค่ะ!' },
-    { hz: '再来一笼小笼包，可以扫码付钱吗？', py: 'Zài lái yì lóng xiǎolóngbāo, kěyǐ sǎomǎ fùqián ma?', th: 'เอาเสี่ยวหลงเปาเพิ่มอีก 1 เข่ง สแกนจ่ายได้ไหมครับ/คะ?' }
-  ]
+const DEMO_SNAPS = {
+  zh: {
+    sceneTitle: '🍜 ตัวอย่างเมนูร้านบะหมี่และชานมจีน',
+    contextTip: 'เวลาสั่งอาหารในร้านจีน ใช้โครงสร้าง "我要一份... (ขอ... 1 ที่)" หรือชี้เมนูแล้วพูดว่า "这个一个 (อันนี้ 1 ที่)" ได้เลย!',
+    items: [
+      { hz: '红烧牛肉面', py: 'hóngshāo niúròumiàn', th: 'บะหมี่เนื้อตุ๋นน้ำแดง', note: 'เมนูยอดฮิต รสกลมกล่อมไม่เผ็ดมาก' },
+      { hz: '小笼包', py: 'xiǎolóngbāo', th: 'เสี่ยวหลงเปา (ซาลาเปาน้ำซุป)', note: 'ระวังน้ำซุปร้อนด้านในตอนกัดคำแรก!' },
+      { hz: '珍珠奶茶', py: 'zhēnzhū nǎichá', th: 'ชานมไข่มุก', note: 'สั่งหวานน้อยพูดว่า 半糖 (bàntáng)' },
+      { hz: '微辣', py: 'wēilà', th: 'เผ็ดน้อย', note: 'ถ้าไม่กินเผ็ดเลยให้พูดว่า 不要辣 (bú yào là)' }
+    ],
+    orderPhrases: [
+      { hz: '老板，我要一碗红烧牛肉面，微辣！', py: 'Lǎobǎn, wǒ yào yì wǎn hóngshāo niúròumiàn, wēilà!', th: 'เถ้าแก่ ขอเตี๋ยวเนื้อตุ๋น 1 ชาม เผ็ดน้อยครับ/ค่ะ!' },
+      { hz: '再来一笼小笼包，可以扫码付钱吗？', py: 'Zài lái yì lóng xiǎolóngbāo, kěyǐ sǎomǎ fùqián ma?', th: 'เอาเสี่ยวหลงเปาเพิ่มอีก 1 เข่ง สแกนจ่ายได้ไหมครับ/คะ?' }
+    ]
+  },
+  en: {
+    sceneTitle: '☕ Specialty Cafe & Brunch Menu',
+    contextTip: 'เวลาสั่งที่คาเฟ่ต่างประเทศ ใช้ "Could I get a ... please?" หรือ "I will have the ..." จะสุภาพและเป็นธรรมชาติมาก!',
+    items: [
+      { hz: 'Iced Oat Latte', py: 'aɪst əʊt ˈlɑːteɪ', th: 'ลาเต้เย็นผสมนมโอ๊ต', note: 'ระบุความหวานเพิ่มได้ว่า less sweet / no syrup' },
+      { hz: 'Sourdough Toast', py: 'ˈsaʊədəʊ təʊst', th: 'ขนมปังซาวโดจ์ปิ้ง', note: 'มักเสิร์ฟคู่กับไข่ดาวน้ำ (poached eggs)' },
+      { hz: 'Sparkling Water', py: 'ˈspɑːklɪŋ ˈwɔːtə', th: 'น้ำแร่อัดแก๊ส', note: 'น้ำเปล่าธรรมดาเรียกว่า Still water หรือ Tap water' },
+      { hz: 'On the side', py: 'ɒn ðə saɪd', th: 'แยกซอส/น้ำสลัดมาต่างหาก', note: 'เช่น Could I get the dressing on the side?' }
+    ],
+    orderPhrases: [
+      { hz: 'Could I get an iced oat latte to go, please?', py: 'สั่งรับกลับบ้านอย่างสุภาพ', th: 'ขอลาเต้เย็นนมโอ๊ต 1 แก้วแบบกลับบ้านครับ/ค่ะ' },
+      { hz: 'Could we split the bill by card?', py: 'แยกจ่ายด้วยบัตรเครดิต', th: 'พวกเราขอแยกบิลจ่ายด้วยบัตรได้ไหมครับ/คะ?' }
+    ]
+  },
+  ja: {
+    sceneTitle: '🍜 ตัวอย่างเมนูร้านราเม็งและคาเฟ่โตเกียว',
+    contextTip: 'เวลาสั่งอาหารในญี่ปุ่น พูดชื่อเมนูตามด้วย "～を ひとつ ください (ขอ... 1 ที่ครับ/ค่ะ)" ได้เลย!',
+    items: [
+      { hz: 'とんこつラーメン', py: 'tonkotsu raamen', th: 'ทงคตสึราเม็ง (ซุปกระดูกหมู)', note: 'เลือกความนุ่มของเส้นได้ว่า かため (เส้นแข็งกำลังดี)' },
+      { hz: 'ぎょうざ', py: 'gyouza', th: 'เกี๊ยวซ่าญี่ปุ่น', note: 'ของทานเล่นคู่กับราเม็งยอดฮิต' },
+      { hz: 'まっちゃラテ', py: 'matcha rate', th: 'มัทฉะลาเต้', note: 'แบบเย็นพูดว่า アイス (aisu) แบบร้อนพูดว่า ホット (hotto)' },
+      { hz: 'おおもり', py: 'oomori', th: 'พิเศษ (เพิ่มปริมาณเส้น/ข้าว)', note: 'ขนาดปกติเรียกว่า なみもり (namimori)' }
+    ],
+    orderPhrases: [
+      { hz: 'すみません、とんこつラーメンをひとつください。', py: 'Sumimasen, tonkotsu raamen o hitotsu kudasai.', th: 'ขอโทษครับ ขอทงคตสึราเม็ง 1 ชามครับ' },
+      { hz: 'おかいけいおねがいします。カードでいいですか。', py: 'Okaikei onegaishimasu. Kaado de ii desu ka?', th: 'ขอเช็กบิลด้วยครับ จ่ายด้วยบัตรได้ไหมครับ?' }
+    ]
+  }
 };
 
 function downscaleImageFileToDataUrl(file, maxDim = 1024) {
@@ -48,28 +78,31 @@ export function renderSnapCameraSection(core, host) {
   };
 
   function draw() {
+    const course = core?.activeCourse || 'zh';
+    const langWord = course === 'en' ? 'ภาษาอังกฤษ' : course === 'ja' ? 'ภาษาญี่ปุ่น' : 'ภาษาจีน';
+    const demoData = DEMO_SNAPS[course] || DEMO_SNAPS.zh;
     const snap = state.result;
     host.innerHTML = `
       <div class="gr-card">
         <div class="gr-between">
           <div>
-            <h3 class="gr-title">📸 ถ่ายรูปเมนูอาหาร / ป้ายจีน แปลและสอนพูด (Snap & Learn)</h3>
-            <p class="gr-sub">ถ่ายรูปเมนูร้านอาหาร ป้ายรถไฟ หรือซองขนมจีน → Gemini Vision ดึงคำศัพท์ + พินอิน + ประโยคพูดสั่งอาหารให้ทันที</p>
+            <h3 class="gr-title">📸 ถ่ายรูปเมนูอาหาร & ป้าย${langWord} แปลและสอนพูด (Snap & Learn)</h3>
+            <p class="gr-sub">ถ่ายรูปเมนูร้านอาหาร ป้ายสถานี หรือเอกสาร${langWord} → Gemini Vision ดึงคำศัพท์ คำอ่าน และประโยคพูดจริงให้ทันที</p>
           </div>
           <span class="gr-badge gr-badge-orange">Gemini Vision</span>
         </div>
 
         <div class="gr-row" style="margin-top:6px">
           <label class="btn-primary" style="cursor:pointer;display:inline-flex;align-items:center;gap:6px">
-            <span>📷 ถ่ายรูป / เลือกรูปเมนูจีน</span>
+            <span>📷 ถ่ายรูป / เลือกรูปเมนู${langWord}</span>
             <input type="file" id="gr-snap-file" accept="image/*" capture="environment" hidden>
           </label>
-          <button type="button" class="btn-secondary" id="gr-snap-demo">🍜 ลองดูตัวอย่างเมนูร้านอาหาร</button>
+          <button type="button" class="btn-secondary" id="gr-snap-demo">🍽️ ลองดูตัวอย่างเมนู${langWord}</button>
         </div>
 
         ${state.busy ? `
           <div style="padding:18px;text-align:center;background:var(--sys-surface-2);border-radius:12px">
-            <strong>🔍 ครู AI กำลังอ่านตัวอักษรจีนจากรูปภาพและเตรียมประโยคสั่งอาหาร...</strong>
+            <strong>🔍 AI กำลังอ่านข้อความ${langWord}จากรูปภาพและเตรียมประโยคสั่งอาหาร...</strong>
           </div>
         ` : ''}
 
@@ -127,7 +160,7 @@ export function renderSnapCameraSection(core, host) {
     `;
 
     host.querySelector('#gr-snap-demo')?.addEventListener('click', () => {
-      state.result = DEMO_SNAP;
+      state.result = demoData;
       core.playChime('ok', true);
       draw();
     });
@@ -143,11 +176,11 @@ export function renderSnapCameraSection(core, host) {
         const res = await core.api('/api/ai/vision', { mode: 'snap', image: dataUrl }, 'POST');
         if (res.ok && res.data?.snap) {
           state.result = res.data.snap;
-          core.addXp(20, 'สแกนรูปภาพเรียนรู้ศัพท์จีนใหม่!');
+          core.addXp(20, `สแกนรูปภาพเรียนรู้ศัพท์${langWord}!`);
           core.playChime('ok', true);
         } else {
-          state.result = DEMO_SNAP;
-          core.showToast(res.data?.error ? `${res.data.error} · แสดงตัวอย่างเมนูแทน` : 'แสดงตัวอย่างเมนูภาษาจีน');
+          state.result = demoData;
+          core.showToast(res.data?.error ? `${res.data.error} · แสดงตัวอย่างเมนูแทน` : `แสดงตัวอย่างเมนู${langWord}`);
         }
       } catch (err) {
         core.showToast(err.message || 'ไม่สามารถอ่านรูปภาพได้');

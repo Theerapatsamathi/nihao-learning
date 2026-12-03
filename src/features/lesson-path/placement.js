@@ -17,14 +17,40 @@ export function renderPlacementView(host, { core, onApplied }) {
   let currentQ = null;
   let result = null;
 
+  const getCoursePlacementData = () => {
+    if (core.activeCourse !== 'zh') {
+      const pack = core.getActiveCourseData?.() || {};
+      const activeUnits = Array.isArray(pack.units) && pack.units.length ? pack.units : UNITS;
+      const customBank = Array.isArray(pack.raw?.placementBank) && pack.raw.placementBank.length
+        ? pack.raw.placementBank
+        : (pack.vocab || []).slice(0, 20).map((w, idx) => {
+            const others = (pack.vocab || []).filter((x) => x.script !== w.script).slice(idx, idx + 3);
+            const choices = [w.th || w.en, ...others.map((o) => o.th || o.en || 'ตัวเลือกอื่น')];
+            while (choices.length < 4) choices.push(`ความหมายอื่น ${choices.length}`);
+            return {
+              id: `pl-${core.activeCourse}-${idx}`,
+              difficulty: Math.min(5, Math.floor(idx / 4) + 1),
+              prompt: `"${w.script || w.hz}" แปลว่าอะไร?`,
+              audio: w.script || w.hz,
+              choices,
+              answer: 0
+            };
+          });
+      return { units: activeUnits, bank: customBank.length ? customBank : PLACEMENT_BANK };
+    }
+    return { units: UNITS, bank: PLACEMENT_BANK };
+  };
+
   const startTest = () => {
-    pState = createPlacementState(10);
+    const { bank } = getCoursePlacementData();
+    pState = createPlacementState(Math.min(10, bank.length));
     result = null;
-    currentQ = pickNextPlacementQuestion(pState, PLACEMENT_BANK);
+    currentQ = pickNextPlacementQuestion(pState, bank);
     render();
   };
 
   const render = () => {
+    const { units: activeUnits, bank: activeBank } = getCoursePlacementData();
     if (!pState && !result) {
       host.innerHTML = `
         <div class="lp-section-card card-panel lp-placement-intro">
@@ -44,7 +70,7 @@ export function renderPlacementView(host, { core, onApplied }) {
     }
 
     if (result) {
-      const recUnit = UNITS[result.recommendedUnitIdx] || UNITS[0];
+      const recUnit = activeUnits[result.recommendedUnitIdx] || activeUnits[0];
       host.innerHTML = `
         <div class="lp-section-card card-panel lp-placement-result">
           <div class="lp-end-badge">🏆</div>
@@ -84,7 +110,7 @@ export function renderPlacementView(host, { core, onApplied }) {
     }
 
     if (!currentQ) {
-      result = computePlacementResult(pState, UNITS.length);
+      result = computePlacementResult(pState, activeUnits.length);
       render();
       return;
     }
@@ -123,10 +149,10 @@ export function renderPlacementView(host, { core, onApplied }) {
         core.playChime(correct ? 'ok' : 'err');
         pState = submitPlacementAnswer(pState, currentQ, correct);
         if (pState.step >= pState.totalQuestions) {
-          result = computePlacementResult(pState, UNITS.length);
+          result = computePlacementResult(pState, activeUnits.length);
           currentQ = null;
         } else {
-          currentQ = pickNextPlacementQuestion(pState, PLACEMENT_BANK);
+          currentQ = pickNextPlacementQuestion(pState, activeBank);
         }
         render();
       });

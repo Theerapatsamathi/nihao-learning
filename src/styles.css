@@ -144,6 +144,7 @@ html, body {
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
 }
 
 h1, h2, h3, h4 {
@@ -307,6 +308,29 @@ button:focus-visible {
   overflow: hidden;
   position: relative;
 }
+
+/* English labels are longer than the compact Mandarin navigation labels. */
+html[data-course="en"] .app-body {
+  grid-template-columns: 280px minmax(0, 1fr);
+}
+html[data-course="ja"] .app-body {
+  grid-template-columns: 262px minmax(0, 1fr);
+}
+html[data-course="en"] .nav-label-text,
+html[data-course="ja"] .nav-label-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-course="en"] .page-head,
+html[data-course="ja"] .page-head {
+  max-width: 980px;
+}
+
+/* Course-specific navigation visibility is owned by `src/ui/course-switcher.js`
+   and the shared multi-language rules in `src/ui/style.css`. Keep this layout
+   file free of stale per-course overrides so newly registered English/Japanese
+   tabs cannot be hidden by an older CSS contract. */
 
 .sidebar-backdrop {
   display: none;
@@ -1705,6 +1729,8 @@ button:focus-visible {
 @media (max-width: 980px) {
   .mobile-menu-btn { display: inline-flex; }
   .app-body { grid-template-columns: minmax(0, 1fr); padding: 10px; }
+  html[data-course="en"] .app-body,
+  html[data-course="ja"] .app-body { grid-template-columns: minmax(0, 1fr); }
   .sidebar {
     position: fixed;
     top: 60px;
@@ -1730,6 +1756,115 @@ button:focus-visible {
   .vocab-layout { grid-template-columns: minmax(0, 1fr); }
   .plan-sidebar { max-height: 280px; }
   .drill-selector { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ==========================================================================
+   Course UI Overhaul: English / Japanese
+   Keeps the shared Nihao shell but gives non-Mandarin courses a calmer,
+   editorial learning workspace with stronger hierarchy and touch targets.
+   ========================================================================== */
+html[data-course="en"], html[data-course="ja"] {
+  --course-radius: 20px;
+  --course-panel-shadow: 0 18px 44px rgba(15, 23, 42, .08);
+}
+html[data-course="en"] body,
+html[data-course="ja"] body { letter-spacing: .005em; }
+html[data-course="en"] .app-header,
+html[data-course="ja"] .app-header {
+  border-bottom-color: color-mix(in srgb, var(--sys-accent) 18%, var(--sys-separator));
+}
+html[data-course="en"] .sidebar,
+html[data-course="ja"] .sidebar {
+  border: 1px solid color-mix(in srgb, var(--sys-accent) 12%, var(--sys-separator));
+  box-shadow: var(--course-panel-shadow);
+}
+html[data-course="en"] .nav-section,
+html[data-course="ja"] .nav-section {
+  margin-top: 15px;
+  padding: 8px 12px 5px;
+  color: var(--sys-label-2);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+html[data-course="en"] .nav-link,
+html[data-course="ja"] .nav-link {
+  min-height: 42px;
+  margin: 2px 8px;
+  border-radius: 12px;
+  padding: 8px 10px;
+}
+html[data-course="en"] .nav-link.active,
+html[data-course="ja"] .nav-link.active {
+  background: var(--sys-accent-tint);
+  color: var(--sys-accent-text);
+  box-shadow: inset 3px 0 0 var(--sys-accent);
+}
+html[data-course="en"] .content-wrap,
+html[data-course="ja"] .content-wrap { padding-bottom: 28px; }
+html[data-course="en"] .page-head,
+html[data-course="ja"] .page-head {
+  padding: 8px 4px 14px;
+  margin-bottom: 8px;
+}
+html[data-course="en"] .page-title,
+html[data-course="ja"] .page-title { font-size: clamp(22px, 2.2vw, 32px); letter-spacing: -.025em; }
+html[data-course="en"] .page-desc,
+html[data-course="ja"] .page-desc { max-width: 760px; color: var(--sys-label-2); }
+html[data-course="en"] .card-panel,
+html[data-course="ja"] .card-panel {
+  border-radius: var(--course-radius);
+  border-color: color-mix(in srgb, var(--sys-accent) 11%, var(--sys-separator));
+  box-shadow: 0 8px 24px rgba(15, 23, 42, .035);
+}
+html[data-course="en"] .btn-primary,
+html[data-course="ja"] .btn-primary {
+  min-height: 42px;
+  border-radius: 12px;
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--sys-accent) 18%, transparent);
+}
+html[data-course="en"] .btn-secondary,
+html[data-course="ja"] .btn-secondary { min-height: 40px; border-radius: 11px; }
+html[data-course="en"] .feature-host-today,
+html[data-course="ja"] .feature-host-today {
+  max-width: 1120px;
+  margin: 0 auto;
+}
+html[data-course="en"] .feature-host-today > .card-panel,
+html[data-course="ja"] .feature-host-today > .card-panel { animation: coursePanelIn .28s ease both; }
+html[data-course="en"] .feature-host-today h2,
+html[data-course="ja"] .feature-host-today h2 { letter-spacing: -.02em; }
+html[data-course="en"] .feature-host-today .m1-chip,
+html[data-course="ja"] .feature-host-today .m1-chip {
+  min-height: 38px;
+  padding: 8px 13px;
+  border-radius: 12px;
+  background: var(--sys-surface-2);
+  border-color: color-mix(in srgb, var(--sys-accent) 15%, var(--sys-separator));
+}
+html[data-course="en"] .feature-host-today .m1-chip:hover,
+html[data-course="ja"] .feature-host-today .m1-chip:hover { border-color: var(--sys-accent); transform: translateY(-1px); }
+html[data-course="en"] .feature-host-today .m1-kpi-mini > div,
+html[data-course="ja"] .feature-host-today .m1-kpi-mini > div {
+  min-width: 92px;
+  border: 1px solid color-mix(in srgb, var(--sys-accent) 12%, var(--sys-separator));
+  background: color-mix(in srgb, var(--sys-accent) 6%, var(--sys-surface));
+}
+@keyframes coursePanelIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+@media (max-width: 680px) {
+  html[data-course="en"] .app-body,
+  html[data-course="ja"] .app-body { padding: 7px; }
+  html[data-course="en"] .content-wrap,
+  html[data-course="ja"] .content-wrap { padding: 0 3px 18px; }
+  html[data-course="en"] .page-title,
+  html[data-course="ja"] .page-title { font-size: 23px; }
+  html[data-course="en"] .feature-host-today .m1-hero,
+  html[data-course="ja"] .feature-host-today .m1-hero { padding: 17px !important; }
+  html[data-course="en"] .feature-host-today .m1-kpi-mini,
+  html[data-course="ja"] .feature-host-today .m1-kpi-mini { width: 100%; justify-content: stretch; }
+  html[data-course="en"] .feature-host-today .m1-kpi-mini > div,
+  html[data-course="ja"] .feature-host-today .m1-kpi-mini > div { flex: 1; }
 }
 
 @media (max-width: 760px) {
@@ -3240,7 +3375,8 @@ button:focus-visible {
 
 .rain-drop {
   position: absolute;
-  transform: translateX(-50%);
+  transform: translate3d(-50%, 0, 0);
+  will-change: transform;
   padding: 8px 14px;
   border-radius: 12px;
   background: var(--sys-surface);
@@ -5056,4 +5192,328 @@ button:focus-visible {
   }
   .brand-title { font-size: 13.5px; }
   #header-auth-label { max-width: 68px; }
+}
+
+/* First-run onboarding */
+.nihao-onboarding-backdrop { position: fixed; right: 18px; bottom: 18px; z-index: 130; display: grid; place-items: end; width: min(520px, calc(100vw - 36px)); padding: 0; background: transparent; pointer-events: none; }
+.nihao-onboarding-card { position: relative; width: 100%; padding: 22px; border: 1px solid color-mix(in srgb, var(--sys-accent) 18%, var(--sys-separator)); border-radius: 20px; background: color-mix(in srgb, var(--sys-surface) 96%, var(--sys-accent-tint)); box-shadow: 0 18px 50px rgba(15, 23, 42, .22); }
+.nihao-onboarding-card { pointer-events: auto; }
+.nihao-onboarding-card h2 { margin: 10px 0 6px; }
+.nihao-onboarding-close { position: absolute; top: 12px; right: 12px; border: 0; background: transparent; font-size: 26px; cursor: pointer; color: var(--sys-label-2); }
+.nihao-onboarding-goals { display: grid; gap: 10px; margin: 18px 0 14px; }
+.nihao-onboarding-goals button { text-align: left; padding: 14px; border: 1px solid var(--sys-separator); border-radius: 14px; background: var(--sys-fill-3); color: var(--sys-label); cursor: pointer; font-size: 15px; }
+.nihao-onboarding-goals button:hover, .nihao-onboarding-goals button:focus-visible { border-color: var(--sys-accent); background: var(--sys-accent-tint); }
+@media (max-width: 680px) {
+  .nihao-onboarding-backdrop { right: 10px; bottom: 10px; width: calc(100vw - 20px); }
+  .nihao-onboarding-card { padding: 18px; }
+}
+
+/* ==========================================================================
+   60–120fps Smoothness, View Transitions & Offscreen Rendering Optimization
+   ========================================================================== */
+html, button, a, input, select, [role="button"], .nav-link, .flashcard, .vsrs-flashcard {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.main-content {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  scroll-behavior: auto;
+}
+
+/* Native View Transitions for silky tab switching while keeping header & sidebar pinned */
+.app-header {
+  view-transition-name: nihao-header;
+}
+.sidebar {
+  view-transition-name: nihao-sidebar;
+}
+.content-wrap {
+  view-transition-name: nihao-workspace;
+}
+
+@keyframes nihaoVtOut {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-4px) scale(0.995); }
+}
+@keyframes nihaoVtIn {
+  from { opacity: 0; transform: translateY(6px) scale(0.995); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+::view-transition-old(nihao-workspace) {
+  animation: 130ms cubic-bezier(0.4, 0, 1, 1) both nihaoVtOut;
+}
+::view-transition-new(nihao-workspace) {
+  animation: 190ms cubic-bezier(0.16, 1, 0.3, 1) both nihaoVtIn;
+}
+
+/* Offscreen layout skipping for large vocab grids, curriculum units, and dictionary lists */
+.vb-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 152px;
+}
+.m1-dict-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 74px;
+}
+.lp-unit {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 340px;
+}
+.vocab-card, .tone-card, .final-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 140px;
+}
+
+/* ==========================================================================
+   PINYIN CHART 3-AXIS PRONUNCIATION LAB & EXAM (Initial · Final · Tone)
+   ========================================================================== */
+.py-pron-lab {
+  margin-bottom: 14px;
+  padding: 16px 18px;
+}
+.py-lab-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--sys-separator);
+  margin-bottom: 14px;
+}
+.py-lab-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.py-lab-drill-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 1.05fr) minmax(280px, 1.25fr);
+  gap: 14px;
+  align-items: stretch;
+}
+@media (max-width: 820px) {
+  .py-lab-drill-grid { grid-template-columns: 1fr; }
+}
+.py-lab-target-box {
+  background: var(--sys-surface-2);
+  border: 1px solid var(--sys-separator);
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.py-lab-tone-selector {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.py-tone-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 4px;
+  border-radius: 10px;
+  border: 1px solid var(--sys-separator);
+  background: var(--sys-surface);
+  cursor: pointer;
+  transition: 0.14s;
+}
+.py-tone-tab span { font-weight: 700; font-size: 14px; color: var(--sys-accent-text); }
+.py-tone-tab small { font-size: 11px; color: var(--sys-label-2); }
+.py-tone-tab.active { border-color: var(--sys-accent); background: var(--sys-accent-tint); }
+.py-tone-tab.done { border-color: var(--sys-green); }
+.py-tone-tab:disabled { opacity: 0.35; cursor: default; }
+
+.py-lab-big-stage {
+  text-align: center;
+  padding: 8px 0 4px;
+}
+.py-lab-big-py {
+  font-size: 38px;
+  font-weight: 800;
+  color: var(--sys-accent-text);
+  line-height: 1.1;
+}
+.py-lab-big-hz {
+  font-size: 30px;
+  font-weight: 700;
+  margin-top: 2px;
+}
+.py-lab-formula {
+  font-size: 12px;
+  color: var(--sys-label-2);
+  margin-top: 4px;
+}
+.py-lab-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.py-lab-interim {
+  text-align: center;
+  font-size: 13px;
+  color: var(--sys-accent-text);
+  font-weight: 600;
+}
+.py-fallback-row {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+}
+.py-fallback-row .sys-input {
+  flex: 1;
+  font-size: 12.5px;
+  padding: 6px 10px;
+}
+
+.py-lab-coach-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.py-mouth-tips {
+  background: var(--sys-surface-2);
+  border: 1px solid var(--sys-separator);
+  border-radius: 12px;
+  padding: 11px 13px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  display: grid;
+  gap: 5px;
+}
+.py-empty-prompt {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 16px;
+  border: 1px dashed var(--sys-separator-strong);
+  border-radius: 12px;
+  font-size: 13px;
+  color: var(--sys-label-2);
+}
+.py-result-card {
+  border-radius: 12px;
+  padding: 12px 14px;
+  border: 1.5px solid var(--sys-separator);
+  background: var(--sys-surface);
+}
+.py-result-card.is-pass { border-color: var(--sys-green); background: var(--sys-green-tint); }
+.py-result-card.is-fail { border-color: var(--sys-orange); background: var(--sys-surface); }
+.py-result-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 13.5px;
+}
+.py-axis-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 640px) {
+  .py-axis-grid { grid-template-columns: 1fr; }
+}
+.py-axis-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--sys-surface-2);
+  border: 1px solid var(--sys-separator);
+}
+.py-axis-pill.is-ok { border-color: var(--sys-green); background: var(--sys-green-tint); }
+.py-axis-pill.is-err { border-color: var(--sys-red); background: var(--sys-red-tint); }
+.py-axis-icon { font-weight: 800; font-size: 15px; }
+.py-axis-pill b { display: block; font-size: 12px; }
+.py-axis-pill small { display: block; font-size: 11px; color: var(--sys-label-2); }
+
+.py-pitch-wrap {
+  margin-top: 8px;
+  background: var(--sys-surface-2);
+  border-radius: 10px;
+  padding: 6px 10px;
+}
+.py-pitch-wrap canvas { width: 100%; height: 76px; display: block; }
+.py-pitch-legend {
+  display: flex;
+  gap: 12px;
+  font-size: 11px;
+  color: var(--sys-label-2);
+  margin-bottom: 2px;
+}
+.py-pitch-legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+.py-fix-list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.py-mode-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px;
+}
+.py-mode-card {
+  text-align: left;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1.5px solid var(--sys-separator);
+  background: var(--sys-surface-2);
+  cursor: pointer;
+  transition: 0.14s;
+}
+.py-mode-card b { display: block; font-size: 13px; margin-bottom: 3px; }
+.py-mode-card small { display: block; font-size: 11.5px; color: var(--sys-label-2); }
+.py-mode-card.active { border-color: var(--sys-accent); background: var(--sys-accent-tint); }
+
+.py-exam-score-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1.5px solid var(--sys-separator);
+}
+.py-exam-score-banner.is-pass { background: var(--sys-green-tint); border-color: var(--sys-green); }
+.py-exam-score-banner.is-fail { background: var(--sys-orange-tint); border-color: var(--sys-orange); }
+.py-exam-review-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.py-exam-review-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--sys-separator);
+  background: var(--sys-surface-2);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.py-exam-review-chip.ok { border-color: var(--sys-green); color: var(--sys-green-text); }
+.py-exam-review-chip.err { border-color: var(--sys-red); color: var(--sys-red-text); }
+
+.swatch-mastered { background: var(--sys-green-tint); border: 1px solid var(--sys-green); }
+.py-cell-btn.py-cell-mastered {
+  background: var(--sys-green-tint);
+  color: var(--sys-green-text);
+  font-weight: 700;
+}
+.py-cell-btn.py-cell-weak {
+  box-shadow: inset 0 -2px 0 var(--sys-red);
 }

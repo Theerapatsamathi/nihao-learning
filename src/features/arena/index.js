@@ -12,6 +12,7 @@ import {
   calcRaidBossDamage
 } from './logic.js';
 import { generateAndShareBattleCard } from './battle-card.js';
+import { renderSeasonAndTournamentView, renderLiveLofiStudyRoom } from './season-tournament.js';
 
 const core = window.NihaoCore;
 const ui = {
@@ -38,6 +39,10 @@ const TOPIC_LABELS = {
   custom: '🎵 ดวลศัพท์จากเพลง/บทความ'
 };
 
+function getActiveDuelBank() {
+  return core.activeCourse !== 'zh' ? (core.getActiveCourseData?.()?.duelBank || {}) : null;
+}
+
 function getPlayerProfile() {
   const ext = core.getExt('arena');
   const fb = window.__nihaoFirebaseUser;
@@ -60,6 +65,7 @@ async function syncMyLeaderboard() {
 
 function stopPoll() {
   if (ui.pollId) { clearInterval(ui.pollId); ui.pollId = null; }
+  if (ui.studyCleanup) { try { ui.studyCleanup(); } catch {} ui.studyCleanup = null; }
 }
 
 function renderArena(host) {
@@ -72,7 +78,7 @@ function renderArena(host) {
     window.__nihaoPendingArenaRoom = null;
     ui.sub = 'duel';
     ui.activeRoom = pending;
-    ui.duelQuestions = buildSeededDuelQuestions(pending.topic, pending.seed, 10, pending.customQuestions);
+    ui.duelQuestions = buildSeededDuelQuestions(pending.topic, pending.seed, 10, pending.customQuestions, getActiveDuelBank());
     ui.duelIdx = 0;
     ui.duelScore = 0;
     ui.duelDone = false;
@@ -81,11 +87,13 @@ function renderArena(host) {
 
   host.innerHTML = `
     <div class="ar-subnav">
-      <button type="button" class="ar-pill ${ui.sub === 'duel' ? 'active' : ''}" data-sub="duel">⚔️ ห้องดวล 1v1 / มินิเกม</button>
-      <button type="button" class="ar-pill ${ui.sub === 'raid' ? 'active' : ''}" data-sub="raid">🐉 Boss Raid รายสัปดาห์</button>
-      <button type="button" class="ar-pill ${ui.sub === 'lb' ? 'active' : ''}" data-sub="lb">🏆 Live Leaderboard</button>
-      <button type="button" class="ar-pill ${ui.sub === 'squad' ? 'active' : ''}" data-sub="squad">🤝 Study Squad & Feed</button>
-      <button type="button" class="ar-pill ${ui.sub === 'avatar' ? 'active' : ''}" data-sub="avatar">🐼 อวตาร & ฉายา</button>
+      <button type="button" class="ar-pill ${ui.sub === 'duel' ? 'active' : ''}" data-sub="duel">⚔️ ห้องดวล 1v1</button>
+      <button type="button" class="ar-pill ${ui.sub === 'season' ? 'active' : ''}" data-sub="season">🏆 Season Pass & สายแข่ง 8 คน</button>
+      <button type="button" class="ar-pill ${ui.sub === 'studyroom' ? 'active' : ''}" data-sub="studyroom">🍵 ห้องอ่านหนังสือสด</button>
+      <button type="button" class="ar-pill ${ui.sub === 'raid' ? 'active' : ''}" data-sub="raid">🐉 Boss Raid</button>
+      <button type="button" class="ar-pill ${ui.sub === 'lb' ? 'active' : ''}" data-sub="lb">📊 Leaderboard</button>
+      <button type="button" class="ar-pill ${ui.sub === 'squad' ? 'active' : ''}" data-sub="squad">🤝 Study Squad</button>
+      <button type="button" class="ar-pill ${ui.sub === 'avatar' ? 'active' : ''}" data-sub="avatar">🐼 อวตาร</button>
     </div>
     <div id="ar-body"></div>
   `;
@@ -95,6 +103,8 @@ function renderArena(host) {
   }));
   const body = host.querySelector('#ar-body');
   if (ui.sub === 'duel') renderDuelView(body, host);
+  else if (ui.sub === 'season') renderSeasonAndTournamentView(core, body, getPlayerProfile, getActiveDuelBank);
+  else if (ui.sub === 'studyroom') ui.studyCleanup = renderLiveLofiStudyRoom(core, body, getPlayerProfile);
   else if (ui.sub === 'raid') renderRaidView(body);
   else if (ui.sub === 'lb') renderLeaderboardView(body);
   else if (ui.sub === 'squad') renderSquadFeedView(body);
@@ -103,17 +113,18 @@ function renderArena(host) {
 
 function renderDuelView(body, rootHost) {
   if (ui.activeRoom) return renderActiveDuelRoom(body, rootHost);
+  const english = core.activeCourse === 'en';
+  const japanese = core.activeCourse === 'ja';
   body.innerHTML = `
     <div class="ar-grid-2">
       <div class="card-panel">
         <h3 style="margin:0 0 6px">⚔️ สร้างห้องแข่งรหัส 6 หลัก (1v1 / Party)</h3>
         <p class="ar-muted" style="font-size:13px;margin:0 0 12px">เลือกโหมดแล้วส่งรหัสให้เพื่อนแข่งโจทย์ชุดเดียวกัน 10 ข้อ จบเกมสร้างการ์ด PNG แชร์ลง IG Story / LINE ได้เลย!</p>
         <select id="ar-topic" class="vb-search" style="width:100%;margin-bottom:10px">
-          <option value="vocab">📚 คำศัพท์ HSK 1 (10 ข้อ)</option>
-          <option value="tone-sniper">🎧 NEW · Tone Sniper (แข่งฟังเสียงแย่งกดวรรณยุกต์)</option>
-          <option value="speed-draw">✍️ NEW · Hanzi Speed Draw (แข่งเขียนตัวจีนไว)</option>
-          <option value="tones">🎵 20 คู่วรรณยุกต์ (10 ข้อ)</option>
-          <option value="survival">🗣️ 50 ประโยคเอาตัวรอด (10 ข้อ)</option>
+          <option value="vocab">${english ? '📘 English Vocabulary' : japanese ? '🌸 คำศัพท์ญี่ปุ่น JLPT N5–N4' : '📚 คำศัพท์ HSK 1 (10 ข้อ)'}</option>
+          ${english ? '<option value="phrases">💬 Phrasal Verbs & Phrases</option><option value="grammar">🧩 Grammar Fix</option><option value="speed-spell">✍️ Speed Spell</option><option value="stress-sniper">🎧 Stress Sniper</option>' : ''}
+          ${japanese ? '<option value="kana">あ ฮิรางานะ & คาตาคานะ 46 ตัว</option><option value="particles">🧩 คำช่วยญี่ปุ่น (は / を / で / へ)</option>' : ''}
+          ${!english && !japanese ? '<option value="tone-sniper">🎧 NEW · Tone Sniper (แข่งฟังเสียงแย่งกดวรรณยุกต์)</option><option value="speed-draw">✍️ NEW · Hanzi Speed Draw (แข่งเขียนตัวจีนไว)</option><option value="tones">🎵 20 คู่วรรณยุกต์ (10 ข้อ)</option><option value="survival">🗣️ 50 ประโยคเอาตัวรอด (10 ข้อ)</option>' : ''}
         </select>
         <button type="button" class="btn-primary" id="ar-create-room" style="width:100%">🚀 สร้างห้องแข่งเดี๋ยวนี้</button>
       </div>
@@ -146,7 +157,7 @@ function renderDuelView(body, rootHost) {
 
 function startDuelInRoom(room, body, rootHost) {
   ui.activeRoom = room;
-  ui.duelQuestions = buildSeededDuelQuestions(room.topic, room.seed, 10, room.customQuestions);
+  ui.duelQuestions = buildSeededDuelQuestions(room.topic, room.seed, 10, room.customQuestions, getActiveDuelBank());
   ui.duelIdx = 0;
   ui.duelScore = 0;
   ui.duelDone = false;
@@ -324,25 +335,35 @@ function renderActiveDuelRoom(body, rootHost) {
 
 // ---- NEW: Weekend Co-op Boss Raid (บอสมังกรคำศัพท์ 50,000 HP) ----
 async function renderRaidView(body) {
-  body.innerHTML = `<div class="card-panel"><div class="ar-muted">กำลังเชื่อมต่อรังมังกรหยก...</div></div>`;
+  const course = core.activeCourse || 'zh';
+  const bossMeta = course === 'en'
+    ? { name: 'Titan Lexicon Boss · บอสคำศัพท์อังกฤษ', rewardTitle: 'Dragon Slayer · แชมป์พิชิตบอสอังกฤษ ⚔️', emoji: '🛡️' }
+    : course === 'ja'
+      ? { name: 'ยามาตะ โนะ โอโรจิ · บอสมังกรคำศัพท์ญี่ปุ่น', rewardTitle: 'ซามูไรปราบมังกร JLPT ⚔️', emoji: '👹' }
+      : { name: 'มังกรหยกคำศัพท์ · 翡翠词龙', rewardTitle: 'อัศวินปราบมังกรหยก 🐉', emoji: '🐉' };
+
+  body.innerHTML = `<div class="card-panel"><div class="ar-muted">กำลังเชื่อมต่อสนาม Co-op Boss Raid...</div></div>`;
   const res = await core.api('/api/arena/raid', null, 'GET');
   let raid = res.ok && res.data?.raid ? res.data.raid : {
     weekId: 'LIVE',
-    bossName: 'มังกรหยกคำศัพท์ · 翡翠词龙',
+    bossName: bossMeta.name,
     maxHp: 50000,
     hp: 42800,
     totalHits: 12,
     attackers: {},
     recentLogs: []
   };
+  if (course !== 'zh') raid.bossName = bossMeta.name;
 
   const pickRaidQuestion = () => {
-    const allPools = [...DUEL_BANK.vocab, ...DUEL_BANK.tones, ...DUEL_BANK.survival];
+    const customBank = getActiveDuelBank();
+    const coursePool = customBank ? Object.values(customBank).flat().filter((x) => x && x.q && Array.isArray(x.opts)) : [];
+    const allPools = coursePool.length ? coursePool : [...DUEL_BANK.vocab, ...DUEL_BANK.tones, ...DUEL_BANK.survival];
     const item = allPools[Math.floor(Math.random() * allPools.length)];
     ui.raidQ = { q: item.q, a: item.a, opts: [...item.opts].sort(() => Math.random() - 0.5) };
     ui.raidQTs = Date.now();
   };
-  if (!ui.raidQ) pickRaidQuestion();
+  pickRaidQuestion();
 
   const drawRaid = () => {
     const hpPct = Math.max(0, Math.min(100, Math.round((raid.hp / (raid.maxHp || 50000)) * 100)));
@@ -353,11 +374,11 @@ async function renderRaidView(body) {
       <div class="card-panel ar-raid-banner">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
           <div style="display:flex;align-items:center;gap:12px">
-            <div style="font-size:52px;line-height:1">${defeated ? '👑' : '🐉'}</div>
+            <div style="font-size:52px;line-height:1">${defeated ? '👑' : bossMeta.emoji}</div>
             <div>
               <span class="ar-title-tag">Co-op Boss Raid · ${core.escapeHtml(raid.weekId || 'ประจำสัปดาห์')}</span>
               <h2 style="margin:4px 0">${core.escapeHtml(raid.bossName)}</h2>
-              <div class="ar-muted" style="font-size:13px">ผู้เล่นทั้งเซิร์ฟเวอร์และ Study Squad ช่วยกันตอบคำถามทำดาเมจ! ตีบอสแตกรับฉายา <b>อัศวินปราบมังกรหยก 🐉</b></div>
+              <div class="ar-muted" style="font-size:13px">ผู้เล่นทั้งเซิร์ฟเวอร์และ Study Squad ช่วยกันตอบคำถามทำดาเมจ! ตีบอสแตกรับฉายา <b>${core.escapeHtml(bossMeta.rewardTitle)}</b></div>
             </div>
           </div>
           <div style="text-align:right">
@@ -527,7 +548,7 @@ async function renderSquadFeedView(body) {
           </div>
         ` : `
           <p class="ar-muted" style="font-size:13px">สร้างกลุ่มกับเพื่อน 2–10 คน ช่วยกันเก็บ XP รวมให้ถึง 2,000 XP/สัปดาห์ และร่วมกันตี Boss Raid!</p>
-          <input type="text" id="ar-sq-name" class="vb-search" style="width:100%;margin-bottom:8px" placeholder="ตั้งชื่อแก๊ง เช่น แก๊งพิชิต HSK 1">
+          <input type="text" id="ar-sq-name" class="vb-search" style="width:100%;margin-bottom:8px" placeholder="${core.activeCourse === 'en' ? 'ตั้งชื่อกลุ่ม เช่น English Mastery Squad' : core.activeCourse === 'ja' ? 'ตั้งชื่อกลุ่ม เช่น แก๊งพิชิต JLPT N5' : 'ตั้งชื่อแก๊ง เช่น แก๊งพิชิต HSK 1'}">
           <button type="button" class="btn-primary" id="ar-sq-create" style="width:100%;margin-bottom:12px">สร้างกลุ่มเรียนใหม่</button>
           <div style="display:flex;gap:6px">
             <input type="text" id="ar-sq-code" class="vb-search" style="flex:1;text-transform:uppercase" placeholder="หรือใส่รหัสกลุ่มเพื่อน">
@@ -585,23 +606,70 @@ async function renderSquadFeedView(body) {
   }));
 }
 
+const COURSE_AVATARS = {
+  zh: PANDA_AVATARS,
+  en: [
+    { id: 'owl', emoji: '🦉', label: 'Scholar Owl' },
+    { id: 'lion', emoji: '🦁', label: 'Royal Lion' },
+    { id: 'crown', emoji: '👑', label: 'CEFR Champion' },
+    { id: 'grad', emoji: '🎓', label: 'IELTS Master' },
+    { id: 'fox', emoji: '🦊', label: 'Clever Fox' },
+    { id: 'coffee', emoji: '☕', label: 'Espresso Coder' },
+    { id: 'rocket', emoji: '🚀', label: 'Global Speaker' },
+    { id: 'bolt', emoji: '⚡', label: 'Titan Slayer' }
+  ],
+  ja: [
+    { id: 'shiba', emoji: '🐕', label: 'น้องชิบะโตเกียว' },
+    { id: 'kitsune', emoji: '🦊', label: 'จิ้งจอกอินาริ' },
+    { id: 'neko', emoji: '🐱', label: 'เหมียวนำโชค' },
+    { id: 'sakura', emoji: '🌸', label: 'สายซากุระ' },
+    { id: 'matcha', emoji: '🍵', label: 'สายมัทฉะเกียวโต' },
+    { id: 'grad', emoji: '🎓', label: 'บัณฑิต JLPT' },
+    { id: 'crown', emoji: '👑', label: 'แชมป์ทัวร์นาเมนต์' },
+    { id: 'bolt', emoji: '⚡', label: 'ซามูไรสายฟ้า' }
+  ]
+};
+
+const COURSE_TITLES = {
+  zh: ARENA_TITLES,
+  en: [
+    'Rising Speaker',
+    'Phrasal Verb Pro',
+    'Speed Speller #1',
+    'IELTS / TOEIC Ace',
+    'Global Communicator',
+    'Tournament Champion 👑'
+  ],
+  ja: [
+    'ผู้เริ่มต้นไฟแรง',
+    'เซียนฮิรางานะ & คาตาคานะ',
+    'มือไวคำช่วยญี่ปุ่น',
+    'สายเที่ยวโตเกียวตัวจริง',
+    'ผู้พิชิต JLPT N5–N4',
+    'ซามูไรปราบมังกร ⚔️'
+  ]
+};
+
 function renderAvatarView(body) {
+  const cid = core.activeCourse || 'zh';
+  const avatars = COURSE_AVATARS[cid] || PANDA_AVATARS;
+  const titles = COURSE_TITLES[cid] || ARENA_TITLES;
   const me = getPlayerProfile();
   body.innerHTML = `
     <div class="card-panel">
-      <h3 style="margin:0 0 10px">🐼 ปรับแต่งอวตาร & ฉายา (โชว์บน Leaderboard, ห้องดวล และการ์ดแชร์ PNG)</h3>
+      <h3 style="margin:0 0 10px">🎭 ปรับแต่งอวตาร & ฉายา (โชว์บน Leaderboard, ห้องดวล และการ์ดแชร์ PNG)</h3>
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px">
         <div style="font-size:44px">${core.escapeHtml(me.avatar)}</div>
         <div style="flex:1;min-width:200px">
           <input type="text" id="ar-display-name" class="vb-search" style="width:100%;margin-bottom:6px" placeholder="ชื่อเล่นที่แสดงในตารางอันดับ" value="${core.escapeHtml(me.name)}">
           <select id="ar-title-select" class="vb-search" style="width:100%">
-            ${ARENA_TITLES.map(t => `<option value="${core.escapeHtml(t)}" ${me.title === t ? 'selected' : ''}>${core.escapeHtml(t)}</option>`).join('')}
+            ${titles.map(t => `<option value="${core.escapeHtml(t)}" ${me.title === t ? 'selected' : ''}>${core.escapeHtml(t)}</option>`).join('')}
           </select>
         </div>
         <button type="button" class="btn-primary" id="ar-save-profile">💾 บันทึก & อัปเดตอันดับ</button>
       </div>
       <div class="ar-avatar-grid">
-        ${PANDA_AVATARS.map(a => `
+        ${avatars.map(a => `
           <div class="ar-avatar-card ${me.avatar === a.emoji ? 'active' : ''}" data-pick-av="${core.escapeHtml(a.emoji)}">
             <div style="font-size:32px">${a.emoji}</div>
             <div style="font-size:12.5px;font-weight:600;margin-top:4px">${core.escapeHtml(a.label)}</div>
@@ -615,7 +683,7 @@ function renderAvatarView(body) {
   }));
   body.querySelector('#ar-save-profile')?.addEventListener('click', async () => {
     const displayName = String(body.querySelector('#ar-display-name')?.value || '').trim() || 'ผู้เรียน';
-    const title = body.querySelector('#ar-title-select')?.value || ARENA_TITLES[0];
+    const title = body.querySelector('#ar-title-select')?.value || titles[0];
     core.setExt('arena', { displayName, title }, { save: true });
     await syncMyLeaderboard();
     core.showToast('บันทึกอวตารและอัปเดตบน Live Leaderboard แล้ว!');
@@ -645,7 +713,7 @@ if (core) {
       const r = await core.api(`/api/arena/rooms/${encodeURIComponent(duelCode.toUpperCase())}`, null, 'GET');
       if (r.ok && r.data?.room) {
         ui.activeRoom = r.data.room;
-        ui.duelQuestions = buildSeededDuelQuestions(r.data.room.topic, r.data.room.seed, 10, r.data.room.customQuestions);
+        ui.duelQuestions = buildSeededDuelQuestions(r.data.room.topic, r.data.room.seed, 10, r.data.room.customQuestions, getActiveDuelBank());
         ui.duelIdx = 0; ui.duelScore = 0; ui.duelDone = false; ui.duelStartTs = Date.now();
         renderArena(document.getElementById('feature-host-arena'));
       }

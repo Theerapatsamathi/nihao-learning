@@ -8,6 +8,8 @@
     "dev:vite": "vite",
     "build": "vite build",
     "test": "node --test",
+    "smoke:prod": "node tools/production-smoke.mjs",
+    "qa:content": "node tools/content-quality.mjs",
     "preview": "vite preview",
     "dev:local": "node tools/server.cjs",
     "start:gcp": "node gcp/server.mjs"

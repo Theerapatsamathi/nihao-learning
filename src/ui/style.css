@@ -1,0 +1,362 @@
+/* ==========================================================================
+   Shared Multi-Language UI Component Library (`src/ui/*`)
+   Supports Chinese (`zh`), English (`en`), and Japanese (`ja`) seamlessly
+   in both Light and Dark themes.
+   ========================================================================== */
+
+/* Subtle per-course brand mark accent */
+html[data-course="en"] .brand-mark {
+  background: linear-gradient(135deg, #2563eb, #4f46e5);
+  color: #ffffff;
+}
+html[data-course="ja"] .brand-mark {
+  background: linear-gradient(135deg, #e11d48, #db2777);
+  color: #ffffff;
+}
+
+/* Course identity: keep the shared shell, but make each non-Mandarin course
+   feel intentional instead of recolored Chinese UI. */
+html[data-course="en"] {
+  --sys-accent: #2563eb;
+  --sys-accent-text: #1d4ed8;
+  --sys-accent-tint: rgba(37, 99, 235, .12);
+  --course-hero: linear-gradient(135deg, rgba(37,99,235,.16), rgba(14,165,233,.08));
+}
+html[data-course="ja"] {
+  --sys-accent: #db2777;
+  --sys-accent-text: #be185d;
+  --sys-accent-tint: rgba(219, 39, 119, .12);
+  --course-hero: linear-gradient(135deg, rgba(219,39,119,.15), rgba(124,58,237,.08));
+}
+html[data-course="en"] .feature-host-today,
+html[data-course="ja"] .feature-host-today {
+  display: grid;
+  gap: 14px;
+}
+html[data-course="en"] .feature-host-today .m1-hero,
+html[data-course="ja"] .feature-host-today .m1-hero {
+  background: var(--course-hero) !important;
+  border-color: color-mix(in srgb, var(--sys-accent) 30%, transparent) !important;
+}
+html[data-course="en"] .feature-host-today .m1-tag,
+html[data-course="ja"] .feature-host-today .m1-tag {
+  background: var(--sys-accent-tint);
+  color: var(--sys-accent-text);
+}
+html[data-course="en"] .feature-host-today .card-panel,
+html[data-course="ja"] .feature-host-today .card-panel {
+  border-radius: 18px;
+}
+html[data-course="ja"] .feature-host-today .jp-font,
+html[data-course="ja"] .jp-font {
+  font-family: "Yu Gothic", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+}
+
+/* Hard-lock Mandarin-only menus, floating widgets & panda stage when in English or Japanese */
+html[data-course="en"] details.nav-more-drawer,
+html[data-course="ja"] details.nav-more-drawer,
+html[data-course="en"] .nav-link[data-tab="month1"],
+html[data-course="ja"] .nav-link[data-tab="month1"],
+html[data-course="en"] .nav-link[data-tab="plan"],
+html[data-course="ja"] .nav-link[data-tab="plan"],
+html[data-course="en"] .nav-link[data-tab="china-superapp"],
+html[data-course="ja"] .nav-link[data-tab="china-superapp"],
+html[data-course="en"] .nav-link[data-tab="beijing"],
+html[data-course="ja"] .nav-link[data-tab="beijing"],
+html[data-course="en"] .nav-link[data-tab="chart"],
+html[data-course="ja"] .nav-link[data-tab="chart"],
+html[data-course="en"] .nav-link[data-tab="tutor"],
+html[data-course="ja"] .nav-link[data-tab="tutor"],
+html[data-course="en"] .nav-link[data-tab="china-immersive-hub"],
+html[data-course="ja"] .nav-link[data-tab="china-immersive-hub"],
+html[data-course="en"] .nav-link[data-tab="analytics"],
+html[data-course="ja"] .nav-link[data-tab="analytics"],
+html[data-course="en"] .nav-link[data-tab="writing"],
+html[data-course="ja"] .nav-link[data-tab="writing"],
+html[data-course="en"] .nav-link[data-tab="profile"],
+html[data-course="ja"] .nav-link[data-tab="profile"],
+html[data-course="en"] .nav-section[data-feature-section="path"],
+html[data-course="ja"] .nav-section[data-feature-section="path"],
+html[data-course="en"] .nav-section[data-feature-section="ai"],
+html[data-course="ja"] .nav-section[data-feature-section="ai"],
+html[data-course="en"] #pf-display-chip,
+html[data-course="ja"] #pf-display-chip,
+html[data-course="en"] #panda-stage,
+html[data-course="ja"] #panda-stage,
+html[data-course="en"] #panda-actor,
+html[data-course="ja"] #panda-actor,
+html[data-course="en"] #panda-toggle,
+html[data-course="ja"] #panda-toggle,
+html[data-course="en"] #nihao-panda-coach,
+html[data-course="ja"] #nihao-panda-coach,
+html[data-course="en"] #nihao-fab-ai,
+html[data-course="ja"] #nihao-fab-ai,
+html[data-course="en"] #header-lofi-btn,
+html[data-course="ja"] #header-lofi-btn,
+html[data-course="en"] #nihao-fab-lofi,
+html[data-course="ja"] #nihao-fab-lofi,
+html[data-course="en"] #ux-tone-toggle,
+html[data-course="ja"] #ux-tone-toggle,
+html[data-course="en"] #pf-plan-wotd,
+html[data-course="ja"] #pf-plan-wotd {
+  display: none !important;
+}
+
+.ui-course-flag-svg {
+  width: 16px;
+  height: 12px;
+  border-radius: 2px;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.18);
+}
+
+/* --- Course Switcher Header Pill --- */
+.ui-course-switcher-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+.ui-course-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--sys-surface-3);
+  border: 1px solid var(--sys-separator);
+}
+.ui-course-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sys-label-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s var(--sys-ease), color 0.16s var(--sys-ease), box-shadow 0.16s var(--sys-ease);
+}
+.ui-course-btn:hover {
+  color: var(--sys-label);
+}
+.ui-course-btn.active {
+  background: var(--sys-surface);
+  color: var(--sys-label);
+  box-shadow: var(--sys-shadow-1);
+}
+@media (max-width: 720px) {
+  .ui-course-lbl {
+    display: none;
+  }
+  .ui-course-btn {
+    padding: 4px 7px;
+  }
+}
+
+/* --- Universal Ruby & Stacked Script/Reading --- */
+.ui-ruby-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.25;
+}
+.ui-ruby-reading {
+  font-size: 12px;
+  color: var(--sys-accent-text);
+  font-weight: 500;
+  margin-bottom: 2px;
+}
+.ui-ruby-script {
+  font-weight: 700;
+  color: var(--sys-label);
+}
+.ui-ruby-sm .ui-ruby-script { font-size: 16px; }
+.ui-ruby-md .ui-ruby-script { font-size: 20px; }
+.ui-ruby-lg .ui-ruby-script { font-size: 26px; }
+.ui-ruby-pair rt {
+  font-size: 0.52em;
+  color: var(--sys-accent-text);
+  font-weight: 500;
+}
+.jp-font {
+  font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", "Noto Sans SC", sans-serif;
+}
+.latin-font {
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+/* --- Shared Lexeme Card --- */
+.ui-lex-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px;
+}
+.ui-lex-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ui-lex-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sys-accent-tint);
+  color: var(--sys-accent-text);
+}
+.ui-lex-star {
+  border: 0;
+  background: transparent;
+  font-size: 16px;
+  cursor: pointer;
+  line-height: 1;
+  padding: 2px 4px;
+}
+.ui-lex-meaning {
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--sys-label-2);
+}
+.ui-lex-grammar {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--sys-indigo);
+}
+.ui-lex-collocations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+.ui-lex-chip {
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sys-surface-3);
+  color: var(--sys-label-2);
+}
+.ui-lex-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ui-lex-btn {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+/* --- Tap-to-Translate Popover & Interactive Tokens --- */
+.ui-popover {
+  position: fixed;
+  z-index: 1200;
+  width: min(300px, calc(100vw - 20px));
+  padding: 12px 14px;
+  border-radius: var(--sys-radius-md);
+  background: var(--sys-surface);
+  border: 1px solid var(--sys-separator-strong);
+  box-shadow: var(--sys-shadow-2);
+}
+.ui-popover-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+.ui-popover-close {
+  border: 0;
+  background: transparent;
+  color: var(--sys-label-2);
+  cursor: pointer;
+  font-size: 14px;
+}
+.ui-popover-meaning {
+  margin: 8px 0;
+  font-size: 13.5px;
+  color: var(--sys-label);
+}
+.ui-popover-note {
+  font-size: 12px;
+  color: var(--sys-label-2);
+  margin-bottom: 8px;
+}
+.ui-popover-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ui-tok-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 4px;
+  margin: 1px;
+  background: transparent;
+  color: var(--sys-label);
+  cursor: pointer;
+}
+.ui-tok-btn:hover {
+  background: var(--sys-accent-tint);
+}
+.ui-tok-btn.is-phrase {
+  border-bottom: 2px dashed var(--sys-accent);
+}
+.ui-tok-rt {
+  font-size: 11px;
+  color: var(--sys-accent-text);
+}
+.ui-tok-base {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* --- Voice Recorder --- */
+.ui-voice-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ui-voice-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ui-voice-mic-btn.is-recording {
+  background: var(--sys-red) !important;
+}
+.ui-voice-status {
+  font-size: 13px;
+  color: var(--sys-label-2);
+}
+.ui-voice-tip {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--sys-accent-text);
+}
+
+/* --- Multi-Grid Writing Canvas --- */
+.ui-write-pad {
+  position: relative;
+  border-radius: var(--sys-radius-sm);
+  background: var(--sys-surface);
+  box-shadow: var(--sys-shadow-1);
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+.ui-write-svg,
+.ui-write-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}

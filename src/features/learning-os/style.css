@@ -1,0 +1,47 @@
+.los-wrap { display:flex; flex-direction:column; gap:14px; }
+.los-hero { display:flex; justify-content:space-between; gap:18px; align-items:flex-start; flex-wrap:wrap; }
+.los-hero h2 { margin:9px 0 5px; font-size:26px; letter-spacing:-.03em; }
+.los-hero p { margin:0; max-width:760px; }
+.los-kpis { display:grid; grid-template-columns:repeat(4,minmax(84px,1fr)); gap:8px; min-width:330px; }
+.los-kpi { padding:12px; border-radius:14px; border:1px solid rgba(37,99,235,.15); background:rgba(255,255,255,.72); text-align:center; }
+.los-kpi strong,.los-kpi span { display:block; }
+.los-kpi strong { font-size:20px; }
+.los-kpi span { margin-top:3px; color:var(--sys-label-2,#64748b); font-size:11px; }
+.los-wave-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:9px; }
+.los-wave { display:flex; flex-direction:column; justify-content:space-between; min-height:108px; padding:12px; border-radius:15px; border:1px solid rgba(15,23,42,.09); background:var(--sys-bg-elevated,#fff); cursor:pointer; text-align:left; transition:transform .15s ease,box-shadow .15s ease; }
+.los-wave:hover { transform:translateY(-2px); box-shadow:0 8px 20px rgba(15,23,42,.09); }
+.los-wave-head { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.los-wave-emoji { font-size:24px; }
+.los-wave-status { font-size:10px; font-weight:800; color:#047857; }
+.los-wave strong { margin-top:8px; font-size:13px; }
+.los-wave small { margin-top:3px; color:var(--sys-label-2,#64748b); font-size:11px; line-height:1.35; }
+.los-two-col { display:grid; grid-template-columns:1.15fr .85fr; gap:14px; }
+.los-card-head { display:flex; justify-content:space-between; gap:10px; align-items:center; flex-wrap:wrap; }
+.los-card-head h3 { margin:0; font-size:16px; }
+.los-card-head p { margin:3px 0 0; font-size:12px; }
+.los-health { display:flex; gap:10px; flex-wrap:wrap; margin-top:13px; }
+.los-health-chip { padding:7px 10px; border-radius:999px; font-size:11.5px; background:rgba(16,185,129,.12); color:#047857; }
+.los-health-chip.warn { background:rgba(245,158,11,.14); color:#b45309; }
+.los-skill-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; margin-top:13px; }
+.los-skill { padding:10px; border-radius:13px; background:var(--sys-fill-3,rgba(120,120,128,.08)); border:1px solid rgba(15,23,42,.07); }
+.los-skill-top { display:flex; justify-content:space-between; align-items:center; gap:4px; }
+.los-skill strong { display:block; margin-top:7px; font-size:12.5px; }
+.los-skill small { display:block; margin-top:3px; color:var(--sys-label-2,#64748b); font-size:10.5px; }
+.los-score { font-size:13px; font-weight:800; }
+.los-bar { height:7px; margin-top:8px; overflow:hidden; border-radius:999px; background:rgba(100,116,139,.16); }
+.los-bar i { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,#2563eb,#10b981); }
+.los-mission { display:flex; gap:12px; align-items:flex-start; padding:12px; border-radius:14px; background:linear-gradient(135deg,rgba(37,99,235,.09),rgba(16,185,129,.08)); border:1px solid rgba(37,99,235,.15); }
+.los-mission-icon { font-size:30px; }
+.los-mission h4 { margin:0 0 4px; font-size:14px; }
+.los-mission p { margin:0; color:var(--sys-label-2,#64748b); font-size:12px; line-height:1.45; }
+.los-region-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin-top:11px; }
+.los-region { padding:11px; border-radius:13px; border:1px solid rgba(15,23,42,.08); background:var(--sys-fill-3,rgba(120,120,128,.06)); }
+.los-region strong { display:block; font-size:13px; }
+.los-region small { display:block; margin-top:6px; color:var(--sys-label-2,#64748b); font-size:11px; }
+.los-cert { display:flex; justify-content:space-between; gap:12px; align-items:center; padding:13px; border-radius:15px; background:linear-gradient(135deg,rgba(245,158,11,.13),rgba(236,72,153,.08)); border:1px solid rgba(245,158,11,.3); }
+.los-cert strong { display:block; font-size:16px; }
+.los-cert span { display:block; margin-top:3px; color:var(--sys-label-2,#64748b); font-size:11.5px; }
+.los-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:13px; }
+.theme-dark .los-kpi,.theme-dark .los-wave,.theme-dark .los-skill,.theme-dark .los-region { background:var(--sys-bg-elevated,#1c1c1e); border-color:rgba(255,255,255,.12); }
+@media (max-width:900px) { .los-wave-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } .los-skill-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } .los-two-col { grid-template-columns:1fr; } }
+@media (max-width:560px) { .los-kpis { min-width:0; width:100%; } .los-wave-grid,.los-skill-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .los-region-grid { grid-template-columns:1fr; } }
