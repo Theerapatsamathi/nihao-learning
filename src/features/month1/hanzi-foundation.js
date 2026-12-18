@@ -46,6 +46,25 @@ const rootNote = (c) =>
   })[c.hz] || 'สังเกตส่วนที่ซ้ำกันในตัวอย่าง บางตัวใช้เป็นส่วนประกอบโดยไม่ได้บอกความหมายโดยตรง';
 const total = chapters.reduce((sum, x) => sum + x[2].length, 0);
 const flowPrefKey = 'nihao.hanzi.foundation.v1';
+const mixPrefKey = 'nihao.hanzi.mix.v1';
+function loadMixPrefs() {
+  try {
+    const p = JSON.parse(localStorage.getItem(mixPrefKey));
+    if (p)
+      return {
+        source: ['chapter', 'learned', 'weak', 'single'].includes(p.source) ? p.source : 'chapter',
+        guide: ['trace', 'faint', 'blind', 'ladder'].includes(p.guide) ? p.guide : 'ladder',
+        blank: Boolean(p.blank),
+        length: [0, 5, 10, 20].includes(p.length) ? p.length : 0,
+      };
+  } catch {}
+  return { source: 'chapter', guide: 'ladder', blank: false, length: 0 };
+}
+function saveMixPrefs(p) {
+  try {
+    localStorage.setItem(mixPrefKey, JSON.stringify(p));
+  } catch {}
+}
 function loadFlowPrefs() {
   try {
     const p = JSON.parse(localStorage.getItem(flowPrefKey));
@@ -201,6 +220,232 @@ export function foundation(core, root, save, go) {
       core.showToast?.('โหลดเส้นขีดไม่สำเร็จ ลองอีกครั้ง');
     }
   }
+  function collectMixPool(source) {
+    const done = get().done || {};
+    const writing = get().writing || {};
+    const items = chapters[chapter][2];
+    if (source === 'single') return [{ ch: chapter, j: idx, c: items[idx] }];
+    if (source === 'learned') {
+      const out = [];
+      chapters.forEach(([, , list], ch) =>
+        list.forEach((c, j) => {
+          if (done[ch + '-' + j]) out.push({ ch, j, c });
+        }),
+      );
+      return out;
+    }
+    if (source === 'weak') {
+      const scored = [];
+      chapters.forEach(([, , list], ch) =>
+        list.forEach((c, j) => {
+          const w = writing[ch + '-' + j];
+          if (w && w.tries > w.hits) {
+            scored.push({ ch, j, c, misses: w.tries - w.hits, rate: w.hits / w.tries });
+          }
+        }),
+      );
+      scored.sort((a, b) => b.misses - a.misses || a.rate - b.rate);
+      if (scored.length) return scored;
+      return items
+        .map((c, j) => ({ ch: chapter, j, c }))
+        .filter(({ j }) => !done[chapter + '-' + j]);
+    }
+    return items.map((c, j) => ({ ch: chapter, j, c }));
+  }
+  async function startMix(cfg) {
+    let rawPool = collectMixPool(cfg.source);
+    if (!rawPool.length) rawPool = collectMixPool('chapter');
+    const selectedPool =
+      cfg.source === 'single'
+        ? rawPool
+        : rawPool.length > 32
+          ? shuffle(rawPool).slice(0, 32)
+          : rawPool;
+    try {
+      const charLists = await Promise.all(
+        selectedPool.map((item) => prepare(item.c.variant || item.c.hz)),
+      );
+      if (!root.isConnected) return;
+      const map = lookup ? await lookup : null;
+      const prepared = selectedPool.map((item, k) => ({ ...item, chars: charLists[k] }));
+      const grid = cfg.blank ? 3 : preferences().grid === 3 ? 0 : preferences().grid;
+      const endless = cfg.length === 0;
+      let stepNo = 0;
+      const stageFor = (n, totalLen) => {
+        if (cfg.guide === 'trace') return 0;
+        if (cfg.guide === 'faint') return 1;
+        if (cfg.guide === 'blind') return 2;
+        if (cfg.source === 'single' && !endless && totalLen > 2) {
+          const r = n / totalLen;
+          return r < 0.34 ? 0 : r < 0.67 ? 1 : 2;
+        }
+        return n % 3;
+      };
+      const toEntries = (entry, stage) => {
+        const c = entry.c;
+        const sound = c.sound || c.hz;
+        return entry.chars.map((h, k) => {
+          const lexEntry = map?.get(h);
+          return {
+            c: {
+              hz: h,
+              label: c.points ? c.sound : h,
+              py: entry.chars.length === 1 ? c.py : c.py.split(' ')[k] || lexEntry?.py || '',
+              th:
+                entry.chars.length > 1
+                  ? (stage >= 2 ? 'ความหมายรวม · ' : c.hz + ' · ') + c.th
+                  : c.th,
+              ex: c.hz,
+              sound,
+            },
+            stage,
+            m: 1,
+            grid,
+            style: c.points ? 'standard' : preferences().style,
+            ch: entry.ch,
+            j: entry.j,
+            itemCard: c,
+          };
+        });
+      };
+      const buildChunk = (count, missedSet) => {
+        const out = [];
+        for (let n = 0; n < count; n++) {
+          let pick;
+          if (cfg.source === 'single') {
+            pick = prepared[0];
+          } else {
+            const missedItems =
+              missedSet && missedSet.size
+                ? prepared.filter((p) => p.chars.some((h) => missedSet.has(h)))
+                : [];
+            const useMissed = missedItems.length && Math.random() < 0.4;
+            const bag = useMissed ? missedItems : prepared;
+            pick = bag[Math.floor(Math.random() * bag.length)];
+          }
+          const st = stageFor(stepNo, endless ? 0 : count);
+          stepNo++;
+          out.push(...toEntries(pick, st));
+        }
+        return out;
+      };
+      const initialCount = endless ? 12 : cfg.length;
+      const queue = buildChunk(initialCount, null);
+      let currentQueueIdx = 0;
+      const record = (h, skill, ok) => {
+        const q = queue[currentQueueIdx];
+        if (!q) return;
+        recordWriting(q.ch, q.j, q.itemCard, h, skill, ok);
+        if (ok) mark(q.ch, q.j);
+      };
+      const sourceLabel = {
+        chapter: '🎲 สุ่มบทนี้',
+        learned: '📚 ทวนที่เรียนแล้ว',
+        weak: '🔥 เน้นตัวที่ชอบผิด',
+        single: `🔁 ย้ำตัว ${prepared[0].c.sound || prepared[0].c.hz}`,
+      }[cfg.source];
+      exercise(
+        core,
+        modal(root.parentElement),
+        record,
+        queue,
+        sourceLabel,
+        () => render(),
+        '#163352',
+        true,
+        (nextQIdx) => {
+          currentQueueIdx = nextQIdx;
+        },
+        {
+          endless,
+          refill: endless ? (missedSet) => buildChunk(8, missedSet) : null,
+        },
+      );
+    } catch (error) {
+      console.error(error);
+      core.showToast?.('โหลดเส้นขีดไม่สำเร็จ ลองอีกครั้ง');
+    }
+  }
+  function openMixDialog() {
+    const cfg = loadMixPrefs();
+    const cur = chapters[chapter][2][idx];
+    const learnedCount = collectMixPool('learned').length;
+    const weakCount = collectMixPool('weak').length;
+    const d = modal(root.parentElement);
+    d.classList.add('hf-dialog', 'hf-mix-dialog');
+    const renderModal = () => {
+      const lengths =
+        cfg.source === 'single'
+          ? [
+              [5, '5 รอบ'],
+              [10, '10 รอบ'],
+              [20, '20 รอบ'],
+              [0, '♾️ ไหลไปเรื่อยๆ'],
+            ]
+          : [
+              [10, '10 ตัว'],
+              [20, '20 ตัว'],
+              [0, '♾️ ไหลไปเรื่อยๆ'],
+            ];
+      if (!lengths.some(([v]) => v === cfg.length)) cfg.length = lengths[lengths.length - 1][0];
+      d.innerHTML = `<div class="hf-row"><h3>🎲 สุ่มคัดไหลยาว</h3>${button('close', 'ปิด')}</div>
+ <div class="hf-mix-group"><strong>แหล่งคำที่จะคัด</strong><div class="hf-mix-grid">
+  <button type="button" data-mix-source="chapter" aria-pressed="${cfg.source === 'chapter'}">🎲 สุ่มบทนี้ (${chapters[chapter][2].length})</button>
+  <button type="button" data-mix-source="learned" aria-pressed="${cfg.source === 'learned'}">📚 ที่เรียนแล้ว (${learnedCount})</button>
+  <button type="button" data-mix-source="weak" aria-pressed="${cfg.source === 'weak'}">🔥 ตัวที่ชอบผิด (${weakCount})</button>
+  <button type="button" data-mix-source="single" aria-pressed="${cfg.source === 'single'}">🔁 ย้ำคำนี้ (${cur.points ? cur.sound : cur.hz})</button>
+ </div></div>
+ <div class="hf-mix-group"><strong>เส้นต้นแบบ</strong><div class="hf-mix-grid">
+  <button type="button" data-mix-guide="trace" aria-pressed="${cfg.guide === 'trace'}">คัดตาม</button>
+  <button type="button" data-mix-guide="faint" aria-pressed="${cfg.guide === 'faint'}">ลายน้ำจาง</button>
+  <button type="button" data-mix-guide="blind" aria-pressed="${cfg.guide === 'blind'}">ปิดต้นแบบ</button>
+  <button type="button" data-mix-guide="ladder" aria-pressed="${cfg.guide === 'ladder'}">ไล่ระดับ</button>
+ </div></div>
+ <div class="hf-mix-group"><strong>เส้นประตาราง</strong><div class="hf-mix-grid cols-2">
+  <button type="button" data-mix-blank="0" aria-pressed="${!cfg.blank}">เปิดเส้นตาราง</button>
+  <button type="button" data-mix-blank="1" aria-pressed="${cfg.blank}">ปิดเส้นประ (กระดาษเปล่า)</button>
+ </div></div>
+ <div class="hf-mix-group"><strong>ความยาว</strong><div class="hf-mix-grid">
+  ${lengths.map(([v, label]) => `<button type="button" data-mix-len="${v}" aria-pressed="${cfg.length === v}">${label}</button>`).join('')}
+ </div></div>
+ <div class="hf-row hf-mix-go">${button('start-mix', '▶ เริ่มคัดเลย', true)}</div>`;
+      on(d, 'close', () => d.close());
+      d.querySelectorAll('[data-mix-source]').forEach((b) => {
+        b.onclick = () => {
+          cfg.source = b.dataset.mixSource;
+          saveMixPrefs(cfg);
+          renderModal();
+        };
+      });
+      d.querySelectorAll('[data-mix-guide]').forEach((b) => {
+        b.onclick = () => {
+          cfg.guide = b.dataset.mixGuide;
+          saveMixPrefs(cfg);
+          renderModal();
+        };
+      });
+      d.querySelectorAll('[data-mix-blank]').forEach((b) => {
+        b.onclick = () => {
+          cfg.blank = b.dataset.mixBlank === '1';
+          saveMixPrefs(cfg);
+          renderModal();
+        };
+      });
+      d.querySelectorAll('[data-mix-len]').forEach((b) => {
+        b.onclick = () => {
+          cfg.length = Number(b.dataset.mixLen);
+          saveMixPrefs(cfg);
+          renderModal();
+        };
+      });
+      on(d, 'start-mix', () => {
+        saveMixPrefs(cfg);
+        d.close();
+        startMix(cfg);
+      });
+    };
+    renderModal();
+  }
   function render() {
     clearInlineTimer();
     const [name, desc, items] = chapters[chapter],
@@ -258,7 +503,7 @@ export function foundation(core, root, save, go) {
   <button type="button" data-reps="once" aria-pressed="${repsMode === 'once'}">1 รอบ (ไว)</button>
   <button type="button" data-reps="drill" aria-pressed="${repsMode === 'drill'}">คัดตาม 2 + เขียนเอง 1</button>
  </div></div></div>
- <div class="hf-row hf-actions">${button('trace', '⚡ คัด' + batchLabel, true)}${button('blind', '✍️ เขียนเอง' + batchLabel)}${c.variant ? button('full', 'คัดรูปเต็ม') : ''}${button('game', chapter === 6 ? 'เกมเรียงคำ' : 'เกมจับคู่')}${button('test', 'สอบท้ายบท')}</div>
+ <div class="hf-row hf-actions">${button('trace', '⚡ คัด' + batchLabel, true)}${button('blind', '✍️ เขียนเอง' + batchLabel)}${button('mix', '🎲 สุ่มคัดไหลยาว')}${c.variant ? button('full', 'คัดรูปเต็ม') : ''}${button('game', chapter === 6 ? 'เกมเรียงคำ' : 'เกมจับคู่')}${button('test', 'สอบท้ายบท')}</div>
  <small>${written ? 'เขียนถูก ' + written.hits + ' จาก ' + written.tries + ' ครั้ง · ' : ''}${get().best?.[chapter] !== undefined ? 'สอบดีที่สุด ' + get().best[chapter] + '% · ' : ''}${done[key] ? '✓ เรียนแล้ว' : 'เขียนผ่านครบช่องซ้ายหรือกดเรียนแล้วเพื่อบันทึก'}</small>
  <div class="hf-row hf-footer">${button('prev', '← ก่อนหน้า')}${button('pick', 'ดูรายการ')}${button('next', (done[key] ? 'ต่อไป' : 'เรียนแล้ว') + ' →', true)}</div>
  </section></div><div class="hf-row hf-end"><small>เรียนต่อเมื่อพร้อม</small>${button('overview', 'สมุดภาพ 80 ตัว')}${button('academy', 'คลัง 3,000 ตัว')}<a href="/data/ATTRIBUTION.txt" target="_blank">ที่มาคำศัพท์</a></div>`;
@@ -286,6 +531,7 @@ export function foundation(core, root, save, go) {
     bind('academy', () => go('academy'));
     bind('trace', () => practiceBatch(batchItems, idx, false));
     bind('blind', () => practiceBatch(batchItems, idx, true));
+    bind('mix', openMixDialog);
     bind('full', () => practiceBatch([{ ...c, variant: '' }], idx, false, 'คัดรูปเต็ม · ' + c.hz));
     bind('listen', () => core.speak(title(c) + (chapter === 6 && [5, 7].includes(idx) ? '？' : '')));
     bind('test', () => quiz(true));

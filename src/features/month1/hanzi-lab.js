@@ -181,11 +181,14 @@ export function exercise(
   color = '#102342',
   sheet = false,
   checkpoint,
+  options = {},
 ) {
   let index = 0,
     hits = 0,
+    attempted = 0,
     combo = 0;
   const missed = new Set();
+  const endless = Boolean(options?.endless && typeof options?.refill === 'function');
   let completed = false;
   let autoTimer = null;
   const clearAuto = () => {
@@ -210,6 +213,19 @@ export function exercise(
   };
   const defaults = preferences();
   let flow = defaults.flow !== false;
+  let blankPaper = queue[0]?.grid === 3;
+  function showSummary() {
+    clearAuto();
+    const totalDone = endless ? attempted : queue.length;
+    d.innerHTML = `<h2>ถูก ${hits} จาก ${totalDone} ครั้ง</h2><p>${missed.size ? 'ฝึกเพิ่ม · ' + [...missed].map((h) => queue.find((q) => q.c.hz === h)?.c.label || h).join('  ') : totalDone ? 'ทำได้ครบทุกข้อ' : 'ยังไม่ได้เริ่มเขียน'}</p><div class="hlab-row">${btn('done', 'เสร็จแล้ว', true)}</div>`;
+    const doneBtn = d.querySelector('[data-lab="done"]');
+    if (doneBtn)
+      doneBtn.onclick = () => {
+        completed = true;
+        d.close();
+        finish?.(hits, missed);
+      };
+  }
   function render() {
     clearAuto();
     let submitted = false;
@@ -224,6 +240,7 @@ export function exercise(
         offset = 0,
       } = queue[index],
       h = c.hz;
+    const activeGrid = blankPaper ? 3 : grid === 3 ? 0 : grid;
     const { question, sound } = prompt(c, m);
     const ink = [];
     const refs = lines(h, style),
@@ -244,14 +261,28 @@ export function exercise(
           : stage === 0
             ? 'เริ่มที่จุดสีเขียว แล้วลากตามลูกศร'
             : 'เขียนให้ครบทุกขีดแล้วกดตรวจ';
-    d.innerHTML = `<div class="hlab-row"><b>${title} · ${offset + index + 1}/${offset + queue.length}</b><button type="button" class="btn-secondary m1-mini-btn hc-flow-toggle" data-lab="flow" aria-pressed="${flow}">⚡ คัดต่อเนื่อง${flow ? '' : ' (ปิด)'}</button>${btn('expand', d.classList.contains('wide') ? 'ย่อ' : 'ขยายเต็มจอ')}${btn('exit', 'ออก')}</div>
- <progress value="${offset + index}" max="${offset + queue.length}"></progress>
+    d.innerHTML = `<div class="hlab-row"><b>${title} · ${endless ? `ผ่าน ${hits} (ข้อ ${index + 1})` : `${offset + index + 1}/${offset + queue.length}`}</b><button type="button" class="btn-secondary m1-mini-btn hc-flow-toggle" data-lab="flow" aria-pressed="${flow}">⚡ คัดต่อเนื่อง${flow ? '' : ' (ปิด)'}</button><button type="button" class="btn-secondary m1-mini-btn hc-grid-toggle" data-lab="grid" aria-pressed="${blankPaper}">${blankPaper ? 'กระดาษเปล่า' : 'เส้นประ'}</button>${btn('expand', d.classList.contains('wide') ? 'ย่อ' : 'ขยายเต็มจอ')}${btn('exit', endless ? 'จบ & สรุป' : 'ออก')}</div>
+ ${endless ? '' : `<progress value="${offset + index}" max="${offset + queue.length}"></progress>`}
  <small>${styleNames[styles.indexOf(style)]} · ${labels[stage]} · ${stage === 3 ? modes[m] : 'ถูกติดกัน ' + combo + ' ครั้ง'}</small>
  <h2>${stage < 2 ? (c.label || h) + ' · ' + c.py + ' · ' + c.th : stage === 2 ? c.py + ' · ' + c.th : question}</h2>
  <div class="hlab-pair"><div class="hlab-pad"></div><div class="hlab-answer" hidden></div></div>
  <div class="hlab-msg" role="status"></div>
  <div class="hlab-row actions">${btn('sound', 'ฟังอีกครั้ง')}${btn('undo', 'ย้อนขีด')}${btn('clear', 'ล้าง')}${btn('check', 'ตรวจคำตอบ', true)}${btn('giveup', 'นึกไม่ออก')}</div>`;
-    act('exit', () => d.close());
+    act('exit', () => {
+      if (endless && attempted > 0) showSummary();
+      else d.close();
+    });
+    act('grid', () => {
+      blankPaper = !blankPaper;
+      const g = blankPaper ? 3 : grid === 3 ? 0 : grid;
+      pad.dataset.grid = g;
+      d.querySelector('.hlab-answer').dataset.grid = g;
+      const gb = d.querySelector('[data-lab="grid"]');
+      if (gb) {
+        gb.setAttribute('aria-pressed', String(blankPaper));
+        gb.textContent = blankPaper ? 'กระดาษเปล่า' : 'เส้นประ';
+      }
+    });
     act('flow', () => {
       flow = !flow;
       saveFlow(flow);
@@ -271,8 +302,8 @@ export function exercise(
     const pad = d.querySelector('.hlab-pad'),
       msg = d.querySelector('.hlab-msg'),
       actions = d.querySelector('.actions');
-    pad.dataset.grid = grid;
-    d.querySelector('.hlab-answer').dataset.grid = grid;
+    pad.dataset.grid = activeGrid;
+    d.querySelector('.hlab-answer').dataset.grid = activeGrid;
     pad.addEventListener('stroke-error', ({ detail }) => {
       msg.textContent = 'ขีดที่ ' + (detail.i + 1) + ' · ' + detail.why + ' · กดย้อนขีดเพื่อลองใหม่';
     });
@@ -343,16 +374,16 @@ export function exercise(
     msg.textContent = idleHint();
     function advance() {
       clearAuto();
-      if (++index < queue.length) {
+      index++;
+      if (endless && index + 2 >= queue.length) {
+        const more = options.refill(missed);
+        if (Array.isArray(more) && more.length) queue.push(...more);
+      }
+      if (index < queue.length) {
         render();
         return;
       }
-      d.innerHTML = `<h2>ถูก ${hits} จาก ${queue.length} ครั้ง</h2><p>${missed.size ? 'ฝึกเพิ่ม · ' + [...missed].map((h) => queue.find((q) => q.c.hz === h)?.c.label || h).join('  ') : 'ทำได้ครบทุกข้อ'}</p><div class="hlab-row">${btn('done', 'เสร็จแล้ว', true)}</div>`;
-      act('done', () => {
-        completed = true;
-        d.close();
-        finish?.(hits, missed);
-      });
+      showSummary();
     }
     function submit(giveup) {
       if (submitted) return;
@@ -362,6 +393,7 @@ export function exercise(
         return;
       }
       submitted = true;
+      attempted++;
       const issue = giveup ? { i: 0, why: 'ดูต้นแบบแล้วลองอีกครั้ง' } : check(h, ink, style);
       const ok = !issue;
       if (ok) {
@@ -373,8 +405,8 @@ export function exercise(
       }
       save(h, stage < 2 ? 'trace' : 'write', ok);
       checkpoint?.(index + 1, missed);
-      if (!sheet && !ok && !queue[index].repeat && queue.length > 1)
-        queue.splice(index + 3, 0, { c, stage: 3, m: 1, repeat: true });
+      if ((!sheet || endless) && !ok && !queue[index].repeat && queue.length > 1)
+        queue.splice(index + 3, 0, { ...queue[index], stage: Math.min(2, queue[index].stage), repeat: true });
       const answer = d.querySelector('.hlab-answer');
       pad.style.pointerEvents = 'none';
       pad.innerHTML = svg(ink.map((p, i) => path(p, judge(p, i) ? '#d43246' : '#138562')).join(''));

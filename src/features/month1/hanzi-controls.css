@@ -263,6 +263,12 @@ dialog.hc-dialog {
   color: #047857;
   font-weight: 700;
 }
+.hc-grid-toggle[aria-pressed='true'] {
+  border-color: #6366f1;
+  background: #eef2ff;
+  color: #4338ca;
+  font-weight: 700;
+}
 .hlab-pad.is-ok {
   box-shadow:
     0 0 0 3px #10b981,
