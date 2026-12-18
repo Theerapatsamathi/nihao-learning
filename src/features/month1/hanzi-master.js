@@ -1,4 +1,4 @@
-import { preferences, upgradeSelects } from './hanzi-controls.js';
+import { preferences, saveFlow, upgradeSelects } from './hanzi-controls.js';
 import { lines, trainingDay } from './hanzi-memory.js';
 import {
   exercise,
@@ -710,12 +710,14 @@ function renderDrillCardHtml(
     .join('');
 
   const meta = getPictureBookMeta(q.item);
+  const flowOn = preferences().flow !== false;
 
   return `
     <div class="hm-focus-card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
         <strong>${esc(title)}</strong>
-        <div style="display:flex;gap:10px;align-items:center;font-size:0.86rem">
+        <div style="display:flex;gap:8px;align-items:center;font-size:0.86rem;flex-wrap:wrap">
+          <button type="button" class="btn-secondary m1-mini-btn hc-flow-toggle" id="hm-drill-autoflow" aria-pressed="${flowOn}">⚡ ไหลต่อเนื่อง${flowOn ? '' : ' (ปิด)'}</button>
           <span>ข้อ <strong>${session.index + 1}/${session.queue.length}</strong></span>
           ${session.combo >= 2 ? `<span class="m1-status-pill pass">🔥 คอมโบ x${session.combo}</span>` : ''}
         </div>
@@ -733,7 +735,7 @@ function renderDrillCardHtml(
         answered
           ? `
         <div class="hm-mnemonic-box ${answered.isCorrect ? '' : 'is-warn'}">
-          <div><strong>${answered.isCorrect ? '✅ ถูกต้อง!' : '❌ ยังไม่ใช่ — จำภาพนิทานนี้ไว้:'}</strong> ${meta.icon} ${esc(q.item.hz)} (${esc(q.item.py)}) = ${esc(q.item.th)}</div>
+          <div><strong>${answered.isCorrect ? (flowOn ? '✅ ถูกต้อง! กำลังไปข้อถัดไป…' : '✅ ถูกต้อง!') : '❌ ยังไม่ใช่ — จำภาพนิทานนี้ไว้:'}</strong> ${meta.icon} ${esc(q.item.hz)} (${esc(q.item.py)}) = ${esc(q.item.th)}</div>
           <div style="margin-top:4px">📖 ${esc(q.item.story)} · ตัวอย่าง: ${esc(q.item.ex)}</div>
           ${!answered.isCorrect && (q.retries || 0) < 2 ? `<div style="margin-top:4px;font-weight:600;color:#d97706">🔁 ระบบจะวนตัวนี้กลับมาถามอีกครั้งในอีก 2 ข้อเพื่อย้ำความจำ!</div>` : ''}
         </div>
@@ -1226,34 +1228,14 @@ export function renderHanziMasterTab(core, host) {
   if (activeSession) {
     const isFocusCheck = uiState.mode === 'focus';
     const currentQ = !activeSession.done ? activeSession.queue[activeSession.index] : null;
-
-    host.querySelector('#hm-drill-say')?.addEventListener('click', () => {
-      if (currentQ) core.speak(currentQ.item.hz);
-    });
-
-    host.querySelectorAll('[data-hm-opt]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (!currentQ) return;
-        const chosenIdx = Number(btn.dataset.hmOpt);
-        const opt = currentQ.options[chosenIdx];
-        const isCorrect = Boolean(opt?.isCorrect);
-        saveAttempt(core, currentQ.item.hz, {
-          correct: isCorrect,
-          skill: currentQ.mode === 'hz-to-py' ? 'read' : 'meaning',
-          todayKey,
-        });
-        core.speak(currentQ.item.hz);
-        if (isCorrect) {
-          core.addXp?.(5);
-        }
-        const answerPayload = { chosenIdx, isCorrect };
-        if (isFocusCheck) uiState.focusAnswered = answerPayload;
-        else uiState.drillAnswered = answerPayload;
-        redraw();
-      });
-    });
-
-    host.querySelector('#hm-drill-next')?.addEventListener('click', () => {
+    const clearDrillAuto = () => {
+      if (uiState.drillAutoTimer) {
+        clearTimeout(uiState.drillAutoTimer);
+        uiState.drillAutoTimer = null;
+      }
+    };
+    const advanceActiveDrill = () => {
+      clearDrillAuto();
       const answered = isFocusCheck ? uiState.focusAnswered : uiState.drillAnswered;
       const nextSession = advanceDrillSession(activeSession, Boolean(answered?.isCorrect));
       if (isFocusCheck) {
@@ -1271,9 +1253,53 @@ export function renderHanziMasterTab(core, host) {
         }
       }
       redraw();
+    };
+
+    host.querySelector('#hm-drill-autoflow')?.addEventListener('click', () => {
+      clearDrillAuto();
+      saveFlow(!(preferences().flow !== false));
+      redraw();
     });
 
+    host.querySelector('#hm-drill-say')?.addEventListener('click', () => {
+      if (currentQ) core.speak(currentQ.item.hz);
+    });
+
+    host.querySelectorAll('[data-hm-opt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!currentQ) return;
+        clearDrillAuto();
+        const chosenIdx = Number(btn.dataset.hmOpt);
+        const opt = currentQ.options[chosenIdx];
+        const isCorrect = Boolean(opt?.isCorrect);
+        saveAttempt(core, currentQ.item.hz, {
+          correct: isCorrect,
+          skill: currentQ.mode === 'hz-to-py' ? 'read' : 'meaning',
+          todayKey,
+        });
+        core.speak(currentQ.item.hz);
+        if (isCorrect) {
+          core.addXp?.(5);
+        }
+        const answerPayload = { chosenIdx, isCorrect };
+        if (isFocusCheck) uiState.focusAnswered = answerPayload;
+        else uiState.drillAnswered = answerPayload;
+        redraw();
+        if (isCorrect && preferences().flow !== false) {
+          uiState.drillAutoTimer = setTimeout(() => {
+            uiState.drillAutoTimer = null;
+            if (!host.isConnected) return;
+            const curAnswered = isFocusCheck ? uiState.focusAnswered : uiState.drillAnswered;
+            if (curAnswered?.isCorrect) host.querySelector('#hm-drill-next')?.click();
+          }, 720);
+        }
+      });
+    });
+
+    host.querySelector('#hm-drill-next')?.addEventListener('click', advanceActiveDrill);
+
     host.querySelector('#hm-drill-restart')?.addEventListener('click', () => {
+      clearDrillAuto();
       const deckSel = host.querySelector('#hm-drill-deck-sel')?.value || 'all';
       const countSel = Number(host.querySelector('#hm-drill-count-sel')?.value) || 12;
       startDrill(core, { deckId: deckSel, count: countSel });
@@ -1281,6 +1307,7 @@ export function renderHanziMasterTab(core, host) {
     });
 
     host.querySelector('#hm-drill-again')?.addEventListener('click', () => {
+      clearDrillAuto();
       startDrill(core, { deckId: uiState.drillDeckFilter, count: uiState.drillCount });
       redraw();
     });

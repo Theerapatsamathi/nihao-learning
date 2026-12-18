@@ -3,7 +3,7 @@ import { chapters, directory, topics, vocab, strokes } from './hanzi-foundation-
 import extra from './hanzi-foundation-strokes.json' with { type: 'json' };
 import { glyphs, lines, check } from './hanzi-memory.js';
 import { modal, exercise, surface, svg, path, guide, shuffle } from './hanzi-lab.js';
-import { preferences, saveAutoSpeak } from './hanzi-controls.js';
+import { preferences, saveFlow, saveAutoSpeak } from './hanzi-controls.js';
 import { bank, loadInk } from './hanzi-academy.js';
 
 for (const [k, g] of Object.entries(extra)) if (k !== 'notice' && !glyphs[k]) glyphs[k] = g;
@@ -788,8 +788,33 @@ export function foundation(core, root, save, go) {
       : [pool[idx], ...shuffle(pool.filter((c) => c !== pool[idx])).slice(0, 2)];
     let n = 0,
       hits = 0;
+    let quizTimer = null;
+    const clearQuizTimer = () => {
+      if (quizTimer !== null) {
+        clearTimeout(quizTimer);
+        quizTimer = null;
+      }
+    };
+    d.addEventListener('close', clearQuizTimer);
+    d.onkeydown = (e) => {
+      if (e.isComposing) return;
+      if (e.key >= '1' && e.key <= '4') {
+        const opt = d.querySelector(`.hf-options [data-found="${Number(e.key) - 1}"]:not(:disabled)`);
+        if (opt) {
+          e.preventDefault();
+          opt.click();
+        }
+      } else if (e.key === 'Enter') {
+        const nextBtn = d.querySelector('[data-found="continue"], [data-found="end"]');
+        if (nextBtn) {
+          e.preventDefault();
+          nextBtn.click();
+        }
+      }
+    };
     const missed = [];
     function show() {
+      clearQuizTimer();
       if (n === questions.length) {
         const pct = Math.round((hits * 100) / questions.length);
         if (test) put({ best: { ...get().best, [chapter]: Math.max(get().best?.[chapter] || 0, pct) } });
@@ -805,27 +830,50 @@ export function foundation(core, root, save, go) {
         render();
         return;
       }
+      const flowOn = preferences().flow !== false;
       const current = questions[n],
         options = shuffle([current, ...shuffle(pool.filter((c) => c.th !== current.th)).slice(0, 3)]);
       const reverse = !test || n % 2 === 1;
-      d.innerHTML = `<div class="hf-row"><b>${test ? 'สอบท้ายบท' : 'เกมจับคู่'} · ${n + 1}/${questions.length}</b>${button('exit', 'ออก')}</div><h2 class="hf-question">${reverse ? current.th : display(current)}</h2>
+      d.innerHTML = `<div class="hf-row"><b>${test ? 'สอบท้ายบท' : 'เกมจับคู่'} · ${n + 1}/${questions.length}</b><div class="hf-row"><button type="button" class="btn-secondary m1-mini-btn hc-flow-toggle" data-found="qflow" aria-pressed="${flowOn}">⚡ ไหลต่อเนื่อง${flowOn ? '' : ' (ปิด)'}</button>${button('exit', 'ออก')}</div></div><h2 class="hf-question">${reverse ? current.th : display(current)}</h2>
  <div class="hf-options">${options.map((c, i) => button(i, reverse ? display(c) : c.th)).join('')}</div><p role="status"></p>`;
       on(d, 'exit', () => d.close());
+      on(d, 'qflow', () => {
+        clearQuizTimer();
+        const nextFlow = !(preferences().flow !== false);
+        saveFlow(nextFlow);
+        const qb = d.querySelector('[data-found="qflow"]');
+        if (qb) {
+          qb.setAttribute('aria-pressed', String(nextFlow));
+          qb.textContent = `⚡ ไหลต่อเนื่อง${nextFlow ? '' : ' (ปิด)'}`;
+        }
+      });
+      if (!reverse && preferences().autoSpeak !== false) core.speak(title(current));
       options.forEach((c, i) =>
         on(d, i, () => {
+          clearQuizTimer();
           d.querySelectorAll('.hf-options button').forEach((b, j) => {
             b.disabled = true;
             b.classList.toggle('correct', options[j] === current);
           });
-          if (c === current) hits++;
+          const ok = c === current;
+          if (ok) hits++;
           else missed.push(current);
           core.speak(title(current));
-          d.querySelector('p').innerHTML =
-            `${c === current ? '✓ ถูกต้อง' : 'เฉลย'} · ${title(current)} ${current.py} · ${current.th}<br>${button('continue', n + 1 === questions.length ? 'ดูผล' : 'ข้อต่อไป', true)}`;
-          on(d, 'continue', () => {
+          const goNext = () => {
+            clearQuizTimer();
             n++;
             show();
-          });
+          };
+          const useFlow = preferences().flow !== false;
+          d.querySelector('p').innerHTML =
+            `${ok ? (useFlow ? '✓ ถูกต้อง · กำลังไปข้อถัดไป…' : '✓ ถูกต้อง') : 'เฉลย'} · ${title(current)} ${current.py} · ${current.th}<br>${button('continue', n + 1 === questions.length ? 'ดูผล' : 'ข้อต่อไป', true)}`;
+          on(d, 'continue', goNext);
+          if (ok && useFlow) {
+            quizTimer = setTimeout(() => {
+              quizTimer = null;
+              if (d.open) goNext();
+            }, 720);
+          }
         }),
       );
     }

@@ -171,7 +171,28 @@ export function initPinyinChartSpeakingLab(core) {
     earScore: 0,
     // Tone Sandhi & 2-Syllable Linker state
     sandhiIdx: 0,
-    sandhiReport: null
+    sandhiReport: null,
+    autoFlow: (() => {
+      try {
+        return localStorage.getItem('nihao.pinyin.autoflow.v1') !== '0';
+      } catch {
+        return true;
+      }
+    })()
+  };
+
+  let autoAdvanceTimer = null;
+  const clearAutoAdvance = () => {
+    if (autoAdvanceTimer !== null) {
+      clearTimeout(autoAdvanceTimer);
+      autoAdvanceTimer = null;
+    }
+  };
+  const setAutoFlow = (val) => {
+    ui.autoFlow = Boolean(val);
+    try {
+      localStorage.setItem('nihao.pinyin.autoflow.v1', ui.autoFlow ? '1' : '0');
+    } catch {}
   };
 
   function getSelectedCellTarget() {
@@ -478,13 +499,17 @@ export function initPinyinChartSpeakingLab(core) {
                 </div>
 
                 ${ui.earPicked !== null ? `
-                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
                     <strong style="color:${ui.earPicked === cur.answerSide ? 'var(--sys-green-text)' : 'var(--sys-red-text)'}">
-                      ${ui.earPicked === cur.answerSide ? '✓ หูแม่นมาก! ตอบถูกต้อง' : `✗ เสียงที่ได้ยินคือฝั่ง ${cur.answerSide}: ${esc(cur.target.hz)} (${esc(cur.target.py)})`}
+                      ${ui.earPicked === cur.answerSide ? (ui.autoFlow ? '✓ หูแม่นมาก! กำลังไปข้อถัดไป…' : '✓ หูแม่นมาก! ตอบถูกต้อง') : `✗ เสียงที่ได้ยินคือฝั่ง ${cur.answerSide}: ${esc(cur.target.hz)} (${esc(cur.target.py)})`}
                     </strong>
                     <button type="button" class="btn-primary" id="py-ear-next">${ui.earIdx + 1 >= ui.earQuestions.length ? 'ดูสรุปคะแนน →' : 'ข้อถัดไป →'}</button>
                   </div>
                 ` : ''}
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
+                  <button type="button" class="btn-secondary" id="py-ear-autoflow" style="padding:4px 10px;font-size:12px;${ui.autoFlow ? 'border-color:#10b981;color:#047857;background:#ecfdf5;font-weight:700' : ''}">⚡ ไหลต่อเนื่อง${ui.autoFlow ? '' : ' (ปิด)'}</button>
+                  <span style="font-size:11.5px;color:var(--sys-label-2)">คีย์ลัด: 1/2 เลือก A/B · Space ฟังซ้ำ</span>
+                </div>
               </div>
             </div>
           `}
@@ -643,9 +668,12 @@ export function initPinyinChartSpeakingLab(core) {
 
         bodyHtml = `
           <div class="py-exam-runner">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
               <span class="tabular-nums" style="font-size:13px;font-weight:700">ข้อที่ ${ui.examIdx + 1} / ${ui.examQuestions.length} · โหมด ${esc(PINYIN_EXAM_MODES.find((m) => m.id === ui.examMode)?.label || '')}</span>
-              <button type="button" class="btn-secondary" id="py-exam-quit" style="padding:4px 10px;font-size:12px">✕ ออกจากการสอบ</button>
+              <div style="display:flex;gap:6px;align-items:center">
+                <button type="button" class="btn-secondary" id="py-exam-autoflow" style="padding:4px 10px;font-size:12px;${ui.autoFlow ? 'border-color:#10b981;color:#047857;background:#ecfdf5;font-weight:700' : ''}">⚡ ไหลต่อเนื่อง${ui.autoFlow ? '' : ' (ปิด)'}</button>
+                <button type="button" class="btn-secondary" id="py-exam-quit" style="padding:4px 10px;font-size:12px">✕ ออกจากการสอบ</button>
+              </div>
             </div>
             <div class="progress-track" style="height:7px;margin-bottom:14px"><div class="progress-fill" style="width:${pct}%"></div></div>
 
@@ -747,10 +775,27 @@ export function initPinyinChartSpeakingLab(core) {
     host.querySelectorAll('[data-ear-sample]').forEach((b) => {
       b.addEventListener('click', () => core.speak(b.dataset.earSample));
     });
+    const advanceEarQuestion = () => {
+      clearAutoAdvance();
+      ui.earIdx += 1;
+      ui.earPicked = null;
+      const nxt = ui.earQuestions[ui.earIdx];
+      if (nxt) {
+        core.preloadSpeech?.([nxt.a.hz, nxt.b.hz]);
+        setTimeout(() => core.speak(nxt.target.hz), 120);
+      }
+      renderLab();
+    };
+    document.getElementById('py-ear-autoflow')?.addEventListener('click', () => {
+      clearAutoAdvance();
+      setAutoFlow(!ui.autoFlow);
+      renderLab();
+    });
     host.querySelectorAll('[data-ear-pick]').forEach((b) => {
       b.addEventListener('click', () => {
         const cur = ui.earQuestions[ui.earIdx];
         if (!cur || ui.earPicked !== null) return;
+        clearAutoAdvance();
         ui.earPicked = b.dataset.earPick;
         const ok = ui.earPicked === cur.answerSide;
         if (ok) {
@@ -762,18 +807,15 @@ export function initPinyinChartSpeakingLab(core) {
         }
         core.speak(cur.target.hz);
         renderLab();
+        if (ok && ui.autoFlow) {
+          autoAdvanceTimer = setTimeout(() => {
+            autoAdvanceTimer = null;
+            if (ui.view === 'ear' && ui.earPicked !== null) advanceEarQuestion();
+          }, 680);
+        }
       });
     });
-    document.getElementById('py-ear-next')?.addEventListener('click', () => {
-      ui.earIdx += 1;
-      ui.earPicked = null;
-      const nxt = ui.earQuestions[ui.earIdx];
-      if (nxt) {
-        core.preloadSpeech?.([nxt.a.hz, nxt.b.hz]);
-        setTimeout(() => core.speak(nxt.target.hz), 120);
-      }
-      renderLab();
-    });
+    document.getElementById('py-ear-next')?.addEventListener('click', advanceEarQuestion);
 
     // Tone Sandhi & 2-Syllable Linker bindings
     host.querySelectorAll('[data-sandhi-idx]').forEach((b) => {
@@ -934,6 +976,7 @@ export function initPinyinChartSpeakingLab(core) {
     });
 
     const startNewExam = () => {
+      clearAutoAdvance();
       const extCur = getChartExt();
       ui.examQuestions = buildPinyinChartExam(CHART, {
         mode: ui.examMode,
@@ -947,58 +990,15 @@ export function initPinyinChartSpeakingLab(core) {
       ui.examFinished = false;
       core.preloadSpeech?.(ui.examQuestions.slice(0, 4).map((q) => q.char));
       renderLab();
+      if (ui.autoFlow && ui.examQuestions[0]?.char) {
+        setTimeout(() => {
+          if (ui.view === 'exam' && ui.examActive && ui.examIdx === 0) core.speak(ui.examQuestions[0].char);
+        }, 180);
+      }
     };
 
-    document.getElementById('py-exam-start')?.addEventListener('click', startNewExam);
-    document.getElementById('py-exam-retry')?.addEventListener('click', startNewExam);
-    document.getElementById('py-exam-change-mode')?.addEventListener('click', () => {
-      ui.examActive = false;
-      ui.examFinished = false;
-      renderLab();
-    });
-    document.getElementById('py-exam-quit')?.addEventListener('click', () => {
-      stopActiveRec();
-      ui.listening = false;
-      ui.examActive = false;
-      ui.examFinished = false;
-      renderLab();
-    });
-
-    document.getElementById('py-exam-listen')?.addEventListener('click', () => {
-      const q = ui.examQuestions[ui.examIdx];
-      if (q?.char) core.speak(q.char);
-    });
-    document.getElementById('py-exam-mic')?.addEventListener('click', () => {
-      const q = ui.examQuestions[ui.examIdx];
-      if (!q) return;
-      triggerMicAttempt(q, (graded) => {
-        const prev = ui.examResults[ui.examIdx];
-        if (!prev || graded.score >= prev.score) {
-          ui.examResults[ui.examIdx] = graded;
-        }
-      });
-    });
-    document.getElementById('py-exam-type-form')?.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const val = String(document.getElementById('py-exam-type-input')?.value || '').trim();
-      const q = ui.examQuestions[ui.examIdx];
-      if (!val || !q) return;
-      const graded = evaluatePinyinSyllableAttempt({
-        targetPy: q.py,
-        targetInitial: q.initial,
-        targetFinal: q.final,
-        targetTone: q.tone,
-        targetChar: q.char,
-        rule: q.rule,
-        transcript: val,
-        readingsIndex: getIndex()
-      });
-      ui.examResults[ui.examIdx] = graded;
-      recordAttemptOutcome(q.key, q.tone, graded);
-      core.playChime?.(graded.passed ? 'ok' : 'err');
-      renderLab();
-    });
-    document.getElementById('py-exam-next')?.addEventListener('click', () => {
+    const advanceExamQuestion = () => {
+      clearAutoAdvance();
       if (ui.examIdx + 1 >= ui.examQuestions.length) {
         ui.examActive = false;
         ui.examFinished = true;
@@ -1015,13 +1015,95 @@ export function initPinyinChartSpeakingLab(core) {
         }
       } else {
         ui.examIdx += 1;
+        const nxtQ = ui.examQuestions[ui.examIdx];
         core.preloadSpeech?.([
-          ui.examQuestions[ui.examIdx]?.char,
+          nxtQ?.char,
           ui.examQuestions[ui.examIdx + 1]?.char
         ]);
+        if (ui.autoFlow && nxtQ?.char) {
+          setTimeout(() => {
+            if (ui.view === 'exam' && ui.examActive && ui.examQuestions[ui.examIdx] === nxtQ) {
+              core.speak(nxtQ.char);
+            }
+          }, 160);
+        }
       }
       renderLab();
+    };
+
+    document.getElementById('py-exam-start')?.addEventListener('click', startNewExam);
+    document.getElementById('py-exam-retry')?.addEventListener('click', startNewExam);
+    document.getElementById('py-exam-autoflow')?.addEventListener('click', () => {
+      clearAutoAdvance();
+      setAutoFlow(!ui.autoFlow);
+      renderLab();
     });
+    document.getElementById('py-exam-change-mode')?.addEventListener('click', () => {
+      clearAutoAdvance();
+      ui.examActive = false;
+      ui.examFinished = false;
+      renderLab();
+    });
+    document.getElementById('py-exam-quit')?.addEventListener('click', () => {
+      clearAutoAdvance();
+      stopActiveRec();
+      ui.listening = false;
+      ui.examActive = false;
+      ui.examFinished = false;
+      renderLab();
+    });
+
+    document.getElementById('py-exam-listen')?.addEventListener('click', () => {
+      const q = ui.examQuestions[ui.examIdx];
+      if (q?.char) core.speak(q.char);
+    });
+    document.getElementById('py-exam-mic')?.addEventListener('click', () => {
+      const q = ui.examQuestions[ui.examIdx];
+      if (!q) return;
+      clearAutoAdvance();
+      const idxAtStart = ui.examIdx;
+      triggerMicAttempt(q, (graded) => {
+        const prev = ui.examResults[idxAtStart];
+        if (!prev || graded.score >= prev.score) {
+          ui.examResults[idxAtStart] = graded;
+        }
+        if (graded.passed && ui.autoFlow && ui.examActive && ui.examIdx === idxAtStart) {
+          autoAdvanceTimer = setTimeout(() => {
+            autoAdvanceTimer = null;
+            if (ui.view === 'exam' && ui.examActive && ui.examIdx === idxAtStart) advanceExamQuestion();
+          }, 850);
+        }
+      });
+    });
+    document.getElementById('py-exam-type-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = String(document.getElementById('py-exam-type-input')?.value || '').trim();
+      const q = ui.examQuestions[ui.examIdx];
+      if (!val || !q) return;
+      clearAutoAdvance();
+      const idxAtStart = ui.examIdx;
+      const graded = evaluatePinyinSyllableAttempt({
+        targetPy: q.py,
+        targetInitial: q.initial,
+        targetFinal: q.final,
+        targetTone: q.tone,
+        targetChar: q.char,
+        rule: q.rule,
+        transcript: val,
+        readingsIndex: getIndex()
+      });
+      ui.examResults[idxAtStart] = graded;
+      recordAttemptOutcome(q.key, q.tone, graded);
+      core.playChime?.(graded.passed ? 'ok' : 'err');
+      renderLab();
+      if (graded.passed && ui.autoFlow) {
+        autoAdvanceTimer = setTimeout(() => {
+          autoAdvanceTimer = null;
+          if (ui.view === 'exam' && ui.examActive && ui.examIdx === idxAtStart) advanceExamQuestion();
+        }, 800);
+      }
+    });
+    document.getElementById('py-exam-next')?.addEventListener('click', advanceExamQuestion);
 
     host.querySelectorAll('[data-jump-cell]').forEach((chip) => {
       chip.addEventListener('click', () => {
@@ -1054,6 +1136,42 @@ export function initPinyinChartSpeakingLab(core) {
     const filterBtn = e.target?.closest?.('#chart-filter [data-cfilter]');
     if (filterBtn) {
       setTimeout(paintMatrixMasteryBadges, 0);
+    }
+  });
+
+  // Keyboard shortcuts for Pinyin Ear Trainer & Speaking Exam
+  document.addEventListener('keydown', (e) => {
+    const tab = document.getElementById('tab-chart');
+    if (!tab || !tab.classList.contains('active')) return;
+    const tag = e.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || e.isComposing) return;
+    if (ui.view === 'ear' && ui.earQuestions.length && ui.earIdx < ui.earQuestions.length) {
+      if (ui.earPicked === null) {
+        if (e.key === '1' || e.key === 'a' || e.key === 'A') {
+          e.preventDefault();
+          document.querySelector('#pinyin-speaking-lab [data-ear-pick="A"]')?.click();
+        } else if (e.key === '2' || e.key === 'b' || e.key === 'B') {
+          e.preventDefault();
+          document.querySelector('#pinyin-speaking-lab [data-ear-pick="B"]')?.click();
+        } else if (e.key === ' ') {
+          e.preventDefault();
+          document.getElementById('py-ear-play')?.click();
+        }
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        document.getElementById('py-ear-next')?.click();
+      }
+    } else if (ui.view === 'exam' && ui.examActive) {
+      if (e.key === ' ') {
+        e.preventDefault();
+        document.getElementById('py-exam-mic')?.click();
+      } else if (e.key === 'Enter') {
+        const nextBtn = document.getElementById('py-exam-next');
+        if (nextBtn) {
+          e.preventDefault();
+          nextBtn.click();
+        }
+      }
     }
   });
 
