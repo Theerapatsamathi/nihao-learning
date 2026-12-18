@@ -3,7 +3,7 @@ import { chapters, directory, topics, vocab, strokes } from './hanzi-foundation-
 import extra from './hanzi-foundation-strokes.json' with { type: 'json' };
 import { glyphs, lines, check } from './hanzi-memory.js';
 import { modal, exercise, surface, svg, path, guide, shuffle } from './hanzi-lab.js';
-import { preferences } from './hanzi-controls.js';
+import { preferences, saveAutoSpeak } from './hanzi-controls.js';
 import { bank, loadInk } from './hanzi-academy.js';
 
 for (const [k, g] of Object.entries(extra)) if (k !== 'notice' && !glyphs[k]) glyphs[k] = g;
@@ -90,6 +90,7 @@ export function foundation(core, root, save, go) {
   const flowPrefs = loadFlowPrefs();
   let padMode = flowPrefs.padMode;
   let repsMode = flowPrefs.reps;
+  let lastSpokenKey = '';
   let inlineTimer = null;
   const clearInlineTimer = () => {
     if (inlineTimer !== null) {
@@ -497,7 +498,7 @@ export function foundation(core, root, save, go) {
      : ''
  }
  ${c.examples || c.example ? `<div class="hf-ex">ลองสังเกต ${[...(c.examples || c.example)].map((h) => button('ex' + h, h)).join('')}</div>` : ''}
- <div class="hf-row">${button('listen', '♫ ฟังเสียง')}${button('animate', '↻ ดูลำดับขีด')}</div>
+ <div class="hf-row">${button('listen', '♫ ฟังเสียง')}<button type="button" class="btn-secondary m1-mini-btn hc-speak-toggle" data-found="autospeak" aria-pressed="${preferences().autoSpeak !== false}">${preferences().autoSpeak !== false ? '🔊 อ่านอัตโนมัติ' : '🔇 ปิดอ่านอัตโนมัติ'}</button>${button('animate', '↻ ดูลำดับขีด')}</div>
  <div class="hf-reps" role="group" aria-label="จำนวนรอบต่อตัว">
   <small>รอบต่อตัว:</small>
   <button type="button" data-reps="once" aria-pressed="${repsMode === 'once'}">1 รอบ (ไว)</button>
@@ -533,7 +534,23 @@ export function foundation(core, root, save, go) {
     bind('blind', () => practiceBatch(batchItems, idx, true));
     bind('mix', openMixDialog);
     bind('full', () => practiceBatch([{ ...c, variant: '' }], idx, false, 'คัดรูปเต็ม · ' + c.hz));
-    bind('listen', () => core.speak(title(c) + (chapter === 6 && [5, 7].includes(idx) ? '？' : '')));
+    const speakCurrent = () =>
+      core.speak(title(c) + (chapter === 6 && [5, 7].includes(idx) ? '？' : ''));
+    bind('listen', speakCurrent);
+    bind('autospeak', () => {
+      const next = !(preferences().autoSpeak !== false);
+      saveAutoSpeak(next);
+      const b = root.querySelector('[data-found="autospeak"]');
+      if (b) {
+        b.setAttribute('aria-pressed', String(next));
+        b.textContent = next ? '🔊 อ่านอัตโนมัติ' : '🔇 ปิดอ่านอัตโนมัติ';
+      }
+      if (next) speakCurrent();
+    });
+    if (preferences().autoSpeak !== false && lastSpokenKey !== key) {
+      lastSpokenKey = key;
+      speakCurrent();
+    }
     bind('test', () => quiz(true));
     bind('game', () => (chapter === 6 ? arrange(c) : quiz(false)));
     bind('browse', () => picker(directory, 'หมวดนำคังซี · 214 หมวด', true));

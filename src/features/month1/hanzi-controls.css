@@ -269,6 +269,12 @@ dialog.hc-dialog {
   color: #4338ca;
   font-weight: 700;
 }
+.hc-speak-toggle[aria-pressed='true'] {
+  border-color: #0284c7;
+  background: #e0f2fe;
+  color: #0369a1;
+  font-weight: 700;
+}
 .hlab-pad.is-ok {
   box-shadow:
     0 0 0 3px #10b981,

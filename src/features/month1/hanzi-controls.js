@@ -14,14 +14,41 @@ export function preferences() {
   try {
     const p = JSON.parse(localStorage.getItem(key));
     if (p && papers[p.grid] && styles.includes(p.style))
-      return { grid: p.grid, style: p.style, flow: p.flow !== false };
+      return {
+        grid: p.grid,
+        style: p.style,
+        flow: p.flow !== false,
+        autoSpeak: p.autoSpeak !== false,
+      };
   } catch {}
-  return { grid: 0, style: 'standard', flow: true };
+  return { grid: 0, style: 'standard', flow: true, autoSpeak: true };
 }
 export function saveFlow(flow) {
   const p = preferences();
   try {
-    localStorage.setItem(key, JSON.stringify({ grid: p.grid, style: p.style, flow: Boolean(flow) }));
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        grid: p.grid,
+        style: p.style,
+        flow: Boolean(flow),
+        autoSpeak: p.autoSpeak !== false,
+      }),
+    );
+  } catch {}
+}
+export function saveAutoSpeak(autoSpeak) {
+  const p = preferences();
+  try {
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        grid: p.grid,
+        style: p.style,
+        flow: p.flow !== false,
+        autoSpeak: Boolean(autoSpeak),
+      }),
+    );
   } catch {}
 }
 function paper(i) {
@@ -47,7 +74,12 @@ export function bindChoices(el, p, change) {
           try {
             localStorage.setItem(
               key,
-              JSON.stringify({ grid: p.grid, style: p.style, flow: p.flow !== false }),
+              JSON.stringify({
+                grid: p.grid,
+                style: p.style,
+                flow: p.flow !== false,
+                autoSpeak: p.autoSpeak !== false,
+              }),
             );
           } catch {}
         }

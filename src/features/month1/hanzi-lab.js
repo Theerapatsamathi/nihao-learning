@@ -3,6 +3,7 @@ import {
   choices,
   preferences,
   saveFlow,
+  saveAutoSpeak,
   modeRow,
   paperRows,
   bindChoices,
@@ -213,6 +214,7 @@ export function exercise(
   };
   const defaults = preferences();
   let flow = defaults.flow !== false;
+  let autoSpeak = defaults.autoSpeak !== false;
   let blankPaper = queue[0]?.grid === 3;
   function showSummary() {
     clearAuto();
@@ -261,7 +263,7 @@ export function exercise(
           : stage === 0
             ? 'เริ่มที่จุดสีเขียว แล้วลากตามลูกศร'
             : 'เขียนให้ครบทุกขีดแล้วกดตรวจ';
-    d.innerHTML = `<div class="hlab-row"><b>${title} · ${endless ? `ผ่าน ${hits} (ข้อ ${index + 1})` : `${offset + index + 1}/${offset + queue.length}`}</b><button type="button" class="btn-secondary m1-mini-btn hc-flow-toggle" data-lab="flow" aria-pressed="${flow}">⚡ คัดต่อเนื่อง${flow ? '' : ' (ปิด)'}</button><button type="button" class="btn-secondary m1-mini-btn hc-grid-toggle" data-lab="grid" aria-pressed="${blankPaper}">${blankPaper ? 'กระดาษเปล่า' : 'เส้นประ'}</button>${btn('expand', d.classList.contains('wide') ? 'ย่อ' : 'ขยายเต็มจอ')}${btn('exit', endless ? 'จบ & สรุป' : 'ออก')}</div>
+    d.innerHTML = `<div class="hlab-row"><b>${title} · ${endless ? `ผ่าน ${hits} (ข้อ ${index + 1})` : `${offset + index + 1}/${offset + queue.length}`}</b><button type="button" class="btn-secondary m1-mini-btn hc-flow-toggle" data-lab="flow" aria-pressed="${flow}">⚡ คัดต่อเนื่อง${flow ? '' : ' (ปิด)'}</button><button type="button" class="btn-secondary m1-mini-btn hc-speak-toggle" data-lab="autospeak" aria-pressed="${autoSpeak}">${autoSpeak ? '🔊 อ่านเสียง' : '🔇 ปิดเสียง'}</button><button type="button" class="btn-secondary m1-mini-btn hc-grid-toggle" data-lab="grid" aria-pressed="${blankPaper}">${blankPaper ? 'กระดาษเปล่า' : 'เส้นประ'}</button>${btn('expand', d.classList.contains('wide') ? 'ย่อ' : 'ขยายเต็มจอ')}${btn('exit', endless ? 'จบ & สรุป' : 'ออก')}</div>
  ${endless ? '' : `<progress value="${offset + index}" max="${offset + queue.length}"></progress>`}
  <small>${styleNames[styles.indexOf(style)]} · ${labels[stage]} · ${stage === 3 ? modes[m] : 'ถูกติดกัน ' + combo + ' ครั้ง'}</small>
  <h2>${stage < 2 ? (c.label || h) + ' · ' + c.py + ' · ' + c.th : stage === 2 ? c.py + ' · ' + c.th : question}</h2>
@@ -282,6 +284,16 @@ export function exercise(
         gb.setAttribute('aria-pressed', String(blankPaper));
         gb.textContent = blankPaper ? 'กระดาษเปล่า' : 'เส้นประ';
       }
+    });
+    act('autospeak', () => {
+      autoSpeak = !autoSpeak;
+      saveAutoSpeak(autoSpeak);
+      const sb = d.querySelector('[data-lab="autospeak"]');
+      if (sb) {
+        sb.setAttribute('aria-pressed', String(autoSpeak));
+        sb.textContent = autoSpeak ? '🔊 อ่านเสียง' : '🔇 ปิดเสียง';
+      }
+      if (autoSpeak) core.speak(c.sound || sound);
     });
     act('flow', () => {
       flow = !flow;
@@ -348,6 +360,7 @@ export function exercise(
       return;
     }
     if (stage === 3 && (m === 0 || m === 4)) core.speak(sound);
+    else if (autoSpeak) core.speak(c.sound || sound);
     const draw = surface(
       pad,
       h,
