@@ -15,6 +15,7 @@ import {
 import { startSmartVoiceCapture, playVoiceCompare, hasSpeechRecognition } from '../features/speak-studio/speech.js';
 import { analyzePitchAgainstTones, buildDetailedPronunciationReport } from '../features/month1/tone-coach-logic.js';
 import { evaluateSpeakingAudio } from '../modules/gcp-ai.js';
+import { playComboChime } from '../features/month1/hanzi-controls.js';
 
 let readingsIndexCache = null;
 let activeRecCtrl = null;
@@ -169,6 +170,10 @@ export function initPinyinChartSpeakingLab(core) {
     earIdx: 0,
     earPicked: null,
     earScore: 0,
+    earCombo: 0,
+    earBlitz: false,
+    earTimeLeft: 60,
+    earBlitzPoints: 0,
     // Tone Sandhi & 2-Syllable Linker state
     sandhiIdx: 0,
     sandhiReport: null,
@@ -190,6 +195,29 @@ export function initPinyinChartSpeakingLab(core) {
 
   let autoAdvanceTimer = null;
   let autoMicTimer = null;
+  let earBlitzInterval = null;
+  const stopEarBlitzClock = () => {
+    if (earBlitzInterval !== null) {
+      clearInterval(earBlitzInterval);
+      earBlitzInterval = null;
+    }
+  };
+  const getPyBlitzBest = () => {
+    try {
+      return Number(localStorage.getItem('nihao.pinyin.blitz.best.v1')) || 0;
+    } catch {
+      return 0;
+    }
+  };
+  const savePyBlitzBest = (pts) => {
+    try {
+      const best = Math.max(getPyBlitzBest(), pts);
+      localStorage.setItem('nihao.pinyin.blitz.best.v1', String(best));
+      return best;
+    } catch {
+      return pts;
+    }
+  };
   const clearAutoAdvance = () => {
     if (autoAdvanceTimer !== null) {
       clearTimeout(autoAdvanceTimer);
@@ -525,7 +553,10 @@ export function initPinyinChartSpeakingLab(core) {
                   </div>
                 ` : ''}
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
-                  <button type="button" class="btn-secondary" id="py-ear-autoflow" style="padding:4px 10px;font-size:12px;${ui.autoFlow ? 'border-color:#10b981;color:#047857;background:#ecfdf5;font-weight:700' : ''}">⚡ ไหลต่อเนื่อง${ui.autoFlow ? '' : ' (ปิด)'}</button>
+                  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                    <button type="button" class="btn-secondary" id="py-ear-autoflow" style="padding:4px 10px;font-size:12px;${ui.autoFlow ? 'border-color:#10b981;color:#047857;background:#ecfdf5;font-weight:700' : ''}">⚡ ไหลต่อเนื่อง${ui.autoFlow ? '' : ' (ปิด)'}</button>
+                    <button type="button" class="btn-secondary" id="py-ear-blitz" style="padding:4px 10px;font-size:12px;${ui.earBlitz ? 'border-color:#f59e0b;color:#b45309;background:#fef3c7;font-weight:700' : ''}">${ui.earBlitz ? `⏱️ ${ui.earTimeLeft}s · ⭐ ${ui.earBlitzPoints}${ui.earCombo >= 2 ? ` · 🔥x${ui.earCombo}` : ''}` : `⚡ แข่ง 60 วิ${getPyBlitzBest() ? ` (สถิติ ${getPyBlitzBest()})` : ''}`}</button>
+                  </div>
                   <span style="font-size:11.5px;color:var(--sys-label-2)">คีย์ลัด: 1/2 เลือก A/B · Space ฟังซ้ำ</span>
                 </div>
               </div>
@@ -800,13 +831,57 @@ export function initPinyinChartSpeakingLab(core) {
       clearAutoAdvance();
       ui.earIdx += 1;
       ui.earPicked = null;
+      if (ui.earBlitz && ui.earIdx + 2 >= ui.earQuestions.length) {
+        ui.earQuestions.push(...buildMinimalPairQuiz(ui.earDeck, 8, Date.now() + ui.earIdx));
+      }
       const nxt = ui.earQuestions[ui.earIdx];
       if (nxt) {
         core.preloadSpeech?.([nxt.a.hz, nxt.b.hz]);
-        setTimeout(() => core.speak(nxt.target.hz), 120);
+        setTimeout(() => core.speak(nxt.target.hz), 100);
       }
       renderLab();
     };
+    document.getElementById('py-ear-blitz')?.addEventListener('click', () => {
+      clearAutoAdvance();
+      stopEarBlitzClock();
+      if (ui.earBlitz) {
+        ui.earBlitz = false;
+        renderLab();
+        return;
+      }
+      ui.earBlitz = true;
+      ui.earTimeLeft = 60;
+      ui.earBlitzPoints = 0;
+      ui.earCombo = 0;
+      ui.earScore = 0;
+      ui.earIdx = 0;
+      ui.earPicked = null;
+      ui.earQuestions = buildMinimalPairQuiz(ui.earDeck, 12, Date.now());
+      renderLab();
+      setTimeout(() => core.speak(ui.earQuestions[0]?.target?.hz), 120);
+      earBlitzInterval = setInterval(() => {
+        if (!ui.earBlitz || ui.view !== 'ear') {
+          stopEarBlitzClock();
+          return;
+        }
+        ui.earTimeLeft -= 1;
+        const btnEl = document.getElementById('py-ear-blitz');
+        if (btnEl) {
+          btnEl.textContent = `⏱️ ${Math.max(0, ui.earTimeLeft)}s · ⭐ ${ui.earBlitzPoints}${ui.earCombo >= 2 ? ` · 🔥x${ui.earCombo}` : ''}`;
+        }
+        if (ui.earTimeLeft <= 0) {
+          stopEarBlitzClock();
+          ui.earBlitz = false;
+          const prev = getPyBlitzBest();
+          const best = savePyBlitzBest(ui.earBlitzPoints);
+          const xp = Math.min(35, Math.max(5, Math.round(ui.earBlitzPoints / 15)));
+          if (ui.earScore > 0) core.addXp?.(xp, `60s Pinyin Ear Blitz (${ui.earBlitzPoints} คะแนน)`);
+          if (ui.earBlitzPoints > prev && ui.earBlitzPoints > 0) core.spawnConfetti?.(25);
+          core.showToast?.(`⚡ หมดเวลา 60 วิ! ได้ ${ui.earBlitzPoints} คะแนน (สถิติสูงสุด ${best}) +${xp} XP`, `+${xp} XP`);
+          renderLab();
+        }
+      }, 1000);
+    });
     document.getElementById('py-ear-autoflow')?.addEventListener('click', () => {
       clearAutoAdvance();
       setAutoFlow(!ui.autoFlow);
@@ -821,18 +896,24 @@ export function initPinyinChartSpeakingLab(core) {
         const ok = ui.earPicked === cur.answerSide;
         if (ok) {
           ui.earScore += 1;
-          core.playChime?.('ok');
+          ui.earCombo += 1;
+          if (ui.earBlitz) {
+            const mult = ui.earCombo >= 10 ? 5 : ui.earCombo >= 6 ? 3 : ui.earCombo >= 3 ? 2 : 1;
+            ui.earBlitzPoints += 10 * mult;
+          }
+          playComboChime(ui.earCombo, true);
           core.addXp?.(3, 'ซ้อมหูแยกคู่เสียงพินอิน');
         } else {
-          core.playChime?.('err');
+          ui.earCombo = 0;
+          playComboChime(1, false);
         }
-        core.speak(cur.target.hz);
+        if (!ui.earBlitz) core.speak(cur.target.hz);
         renderLab();
-        if (ok && ui.autoFlow) {
+        if (ui.earBlitz || (ok && ui.autoFlow)) {
           autoAdvanceTimer = setTimeout(() => {
             autoAdvanceTimer = null;
             if (ui.view === 'ear' && ui.earPicked !== null) advanceEarQuestion();
-          }, 680);
+          }, ui.earBlitz ? (ok ? 200 : 520) : 680);
         }
       });
     });

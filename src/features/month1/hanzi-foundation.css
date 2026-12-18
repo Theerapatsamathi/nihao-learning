@@ -349,6 +349,55 @@
   min-height: 44px;
   font-size: 0.96rem;
 }
+.hf-compounds {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 10px;
+}
+.hf-comp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: inherit;
+  font-size: 0.8rem;
+  color: inherit;
+  background: var(--sys-surface, #fff);
+  border: 1px solid #94a3b855;
+  border-radius: 10px;
+  padding: 4px 9px;
+  cursor: pointer;
+}
+.hf-comp-chip:hover {
+  border-color: #087a70;
+  background: #def7f1;
+}
+.hf-comp-chip b {
+  font-size: 1rem;
+  color: #07685f;
+}
+.hf-comp-chip span {
+  color: var(--sys-label-secondary, #64748b);
+}
+.hf-blitz-dialog {
+  width: min(460px, 94vw);
+}
+.hf-blitz-summary {
+  text-align: center;
+  padding: 12px 0 16px;
+}
+.hf-blitz-score {
+  font-size: 2.6rem;
+  font-weight: 800;
+  color: #087a70;
+  line-height: 1.1;
+}
+.hf-blitz-score span {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--sys-label-secondary, #64748b);
+}
 @container (max-width:700px) {
   .hf-layout {
     grid-template-columns: 1fr;

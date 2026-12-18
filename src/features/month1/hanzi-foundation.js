@@ -3,7 +3,7 @@ import { chapters, directory, topics, vocab, strokes } from './hanzi-foundation-
 import extra from './hanzi-foundation-strokes.json' with { type: 'json' };
 import { glyphs, lines, check } from './hanzi-memory.js';
 import { modal, exercise, surface, svg, path, guide, shuffle } from './hanzi-lab.js';
-import { preferences, saveFlow, saveAutoSpeak } from './hanzi-controls.js';
+import { preferences, saveFlow, saveAutoSpeak, playComboChime } from './hanzi-controls.js';
 import { bank, loadInk } from './hanzi-academy.js';
 
 for (const [k, g] of Object.entries(extra)) if (k !== 'notice' && !glyphs[k]) glyphs[k] = g;
@@ -45,6 +45,37 @@ const rootNote = (c) =>
     大: 'ลองหาส่วนที่เหมือน 大 ในตัวอย่างด้านล่าง',
   })[c.hz] || 'สังเกตส่วนที่ซ้ำกันในตัวอย่าง บางตัวใช้เป็นส่วนประกอบโดยไม่ได้บอกความหมายโดยตรง';
 const total = chapters.reduce((sum, x) => sum + x[2].length, 0);
+const allVocabFlat = vocab.flat();
+function relatedCompounds(hz) {
+  if (!hz || hz.length !== 1 || !/^[一-龥]$/.test(hz)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const w of allVocabFlat) {
+    if (w.hz.length > 1 && w.hz.includes(hz) && !seen.has(w.hz)) {
+      seen.add(w.hz);
+      out.push(w);
+      if (out.length >= 4) break;
+    }
+  }
+  return out;
+}
+const blitzBestKey = 'nihao.hanzi.blitz.best.v1';
+const getBlitzBest = () => {
+  try {
+    return Number(localStorage.getItem(blitzBestKey)) || 0;
+  } catch {
+    return 0;
+  }
+};
+const saveBlitzBest = (score) => {
+  try {
+    const best = Math.max(getBlitzBest(), score);
+    localStorage.setItem(blitzBestKey, String(best));
+    return best;
+  } catch {
+    return score;
+  }
+};
 const flowPrefKey = 'nihao.hanzi.foundation.v1';
 const mixPrefKey = 'nihao.hanzi.mix.v1';
 function loadMixPrefs() {
@@ -472,7 +503,9 @@ export function foundation(core, root, save, go) {
         : batchSize > 1
           ? `ต่อเนื่อง ${batchSize} ตัว`
           : 'ตัวนี้';
-    root.innerHTML = `<div class="hf-head"><div><strong>ระดับ 0 · ปูพื้นฐานจากศูนย์</strong><small>เขียนลงช่องซ้ายได้เลย ผ่านแล้วไหลไปตัวถัดไปอัตโนมัติ</small></div><div><b>${completed} / ${total} รายการ</b><progress max="${total}" value="${completed}"></progress></div></div>
+    const compounds = !c.points ? relatedCompounds(c.hz) : [];
+    const bestBlitz = getBlitzBest();
+    root.innerHTML = `<div class="hf-head"><div><strong>ระดับ 0 · ปูพื้นฐานจากศูนย์</strong><small>เขียนลงช่องซ้ายได้เลย ผ่านแล้วไหลไปตัวถัดไปอัตโนมัติ</small></div><div class="hf-row">${button('sprint3', '🚀 ซ้อมด่วน 3 นาที', true)}${button('blitz60', `⚡ 60 วิ${bestBlitz ? ` (${bestBlitz})` : ''}`)}<div><b>${completed} / ${total} รายการ</b><progress max="${total}" value="${completed}"></progress></div></div></div>
  <div class="hf-layout"><nav aria-label="บทเรียนพื้นฐาน">${chapters.map(([t, , a], i) => `<button type="button" data-chapter="${i}" aria-current="${chapter === i ? 'step' : 'false'}"><span>${i + 1}</span><b>${t}</b><small>${count(done, i)}/${a.length} ${get().best?.[i] >= 80 ? '✓' : ''}</small></button>`).join('')}
  ${button('directory', 'ค้นหมวดนำ 214 หมวด')}</nav>
  <section class="hf-main"><div class="hf-row"><h3>${name}</h3>${chapter === 2 ? button('browse', 'ดูทั้ง 214 หมวด') : ''}<small>รายการที่ ${idx + 1} / ${items.length}</small></div><p>${desc}</p>
@@ -502,6 +535,16 @@ export function foundation(core, root, save, go) {
      : ''
  }
  ${c.examples || c.example ? `<div class="hf-ex">ลองสังเกต ${[...(c.examples || c.example)].map((h) => button('ex' + h, h)).join('')}</div>` : ''}
+ ${
+   compounds.length
+     ? `<div class="hf-compounds"><small>🔗 คำผสมที่ใช้จริง:</small>${compounds
+         .map(
+           (w, wi) =>
+             `<button type="button" class="hf-comp-chip" data-comp="${wi}"><b>${w.hz}</b><span>${w.py} · ${w.th}</span></button>`,
+         )
+         .join('')}</div>`
+     : ''
+ }
  <div class="hf-row">${button('listen', '♫ ฟังเสียง')}<button type="button" class="btn-secondary m1-mini-btn hc-speak-toggle" data-found="autospeak" aria-pressed="${preferences().autoSpeak !== false}">${preferences().autoSpeak !== false ? '🔊 อ่านอัตโนมัติ' : '🔇 ปิดอ่านอัตโนมัติ'}</button>${button('animate', '↻ ดูลำดับขีด')}</div>
  <div class="hf-reps" role="group" aria-label="จำนวนรอบต่อตัว">
   <small>รอบต่อตัว:</small>
@@ -537,7 +580,15 @@ export function foundation(core, root, save, go) {
     bind('trace', () => practiceBatch(batchItems, idx, false));
     bind('blind', () => practiceBatch(batchItems, idx, true));
     bind('mix', openMixDialog);
+    bind('blitz60', openSpeedBlitz);
+    bind('sprint3', startThreeMinSprint);
     bind('full', () => practiceBatch([{ ...c, variant: '' }], idx, false, 'คัดรูปเต็ม · ' + c.hz));
+    root.querySelectorAll('[data-comp]').forEach((b) => {
+      b.onclick = () => {
+        const w = compounds[Number(b.dataset.comp)];
+        if (w) core.speak(w.hz);
+      };
+    });
     const speakCurrent = () =>
       core.speak(title(c) + (chapter === 6 && [5, 7].includes(idx) ? '？' : ''));
     bind('listen', speakCurrent);
@@ -686,6 +737,7 @@ export function foundation(core, root, save, go) {
               if (!issue) {
                 inlineTimer = setTimeout(() => {
                   if (!holder.isConnected) return;
+                  playComboChime(roundIdx + 1, true);
                   recordWriting(chapter, idx, c, h, curStage < 2 ? 'trace' : 'write', true);
                   holder.style.pointerEvents = 'none';
                   holder.classList.add('is-ok');
@@ -867,8 +919,13 @@ export function foundation(core, root, save, go) {
             b.classList.toggle('correct', options[j] === current);
           });
           const ok = c === current;
-          if (ok) hits++;
-          else missed.push(current);
+          if (ok) {
+            hits++;
+            playComboChime(hits, true);
+          } else {
+            missed.push(current);
+            playComboChime(1, false);
+          }
           core.speak(title(current));
           const goNext = () => {
             clearQuizTimer();
@@ -920,6 +977,277 @@ export function foundation(core, root, save, go) {
       }
     }
     paint();
+  }
+  function openSpeedBlitz() {
+    const learned = collectMixPool('learned').map((x) => x.c);
+    const basePool =
+      learned.length >= 8
+        ? learned
+        : [...chapters[chapter][2], ...allVocabFlat.slice(0, 40)].filter(
+            (x, i, arr) => !x.points && arr.findIndex((y) => y.hz === x.hz) === i,
+          );
+    const pool = basePool.length >= 6 ? basePool : allVocabFlat.slice(0, 40);
+    const d = modal(root.parentElement);
+    d.classList.add('hf-dialog', 'hf-blitz-dialog');
+    let timeLeft = 60,
+      score = 0,
+      combo = 0,
+      bestCombo = 0,
+      answered = 0,
+      correct = 0,
+      locked = false,
+      ended = false;
+    let tickTimer = null,
+      nextTimer = null;
+    const stopAll = () => {
+      if (tickTimer) {
+        clearInterval(tickTimer);
+        tickTimer = null;
+      }
+      if (nextTimer) {
+        clearTimeout(nextTimer);
+        nextTimer = null;
+      }
+    };
+    d.addEventListener('close', stopAll);
+    d.onkeydown = (e) => {
+      if (ended || locked || e.isComposing) return;
+      if (e.key >= '1' && e.key <= '4') {
+        const b = d.querySelector(`.hf-options [data-found="${Number(e.key) - 1}"]`);
+        if (b) {
+          e.preventDefault();
+          b.click();
+        }
+      }
+    };
+    const finishBlitz = () => {
+      if (ended) return;
+      ended = true;
+      stopAll();
+      const prevBest = getBlitzBest();
+      const best = saveBlitzBest(score);
+      const isNewRecord = score > prevBest && score > 0;
+      const xp = Math.min(40, Math.max(5, Math.round(score / 15)));
+      if (correct > 0) core.addXp?.(xp, `60s Speed Blitz (${score} คะแนน)`);
+      if (isNewRecord) core.spawnConfetti?.(25);
+      d.innerHTML = `<div class="hf-row"><h3>⚡ หมดเวลา 60 วินาที!</h3>${button('close', 'ปิด')}</div>
+ <div class="hf-blitz-summary">
+  <div class="hf-blitz-score">${score} <span>คะแนน</span></div>
+  ${isNewRecord ? '<div class="hc-combo-badge">🏆 สถิติใหม่!</div>' : `<small>สถิติสูงสุด: ${best} คะแนน</small>`}
+  <p>ตอบถูก ${correct} / ${answered} ข้อ · คอมโบสูงสุด x${bestCombo} · +${xp} XP</p>
+ </div>
+ <div class="hf-row">${button('again', '⚡ เล่นอีก 60 วิ', true)}${button('done', 'กลับบทเรียน')}</div>`;
+      on(d, 'close', () => d.close());
+      on(d, 'done', () => {
+        d.close();
+        render();
+      });
+      on(d, 'again', () => {
+        d.close();
+        openSpeedBlitz();
+      });
+    };
+    const showNext = () => {
+      if (ended || !d.open) return;
+      locked = false;
+      const current = pool[Math.floor(Math.random() * pool.length)];
+      const options = shuffle([
+        current,
+        ...shuffle(pool.filter((x) => x.th !== current.th && x.hz !== current.hz)).slice(0, 3),
+      ]);
+      const isAudioMode = Math.random() < 0.35;
+      const mult = combo >= 10 ? 5 : combo >= 6 ? 3 : combo >= 3 ? 2 : 1;
+      d.innerHTML = `<div class="hf-row"><b>⚡ 60s Blitz · <span data-blitz-time>${timeLeft}</span>s</b><div class="hf-row"><span class="hc-combo-badge">⭐ ${score}</span>${combo >= 2 ? `<span class="hc-combo-badge">🔥 x${combo} (${mult}x)</span>` : ''}${button('quit', 'ออก')}</div></div>
+ <h2 class="hf-question">${isAudioMode ? '🎧 ฟังเสียงแล้วเลือกคำ' : display(current)}</h2>
+ ${isAudioMode ? `<div class="hf-row" style="justify-content:center">${button('replay', '🔊 ฟังซ้ำ')}</div>` : ''}
+ <div class="hf-options">${options.map((c, i) => button(i, isAudioMode ? `${display(c)} · ${c.th}` : c.th)).join('')}</div>
+ <small style="display:block;text-align:center">คีย์ลัด 1–4 เพื่อตอบเร็วสุดๆ</small>`;
+      on(d, 'quit', () => d.close());
+      on(d, 'replay', () => core.speak(title(current)));
+      if (isAudioMode || preferences().autoSpeak !== false) core.speak(title(current));
+      options.forEach((c, i) =>
+        on(d, i, () => {
+          if (locked || ended) return;
+          locked = true;
+          answered++;
+          const ok = c === current;
+          if (ok) {
+            correct++;
+            combo++;
+            bestCombo = Math.max(bestCombo, combo);
+            const m = combo >= 10 ? 5 : combo >= 6 ? 3 : combo >= 3 ? 2 : 1;
+            score += 10 * m;
+            playComboChime(combo, true);
+          } else {
+            combo = 0;
+            playComboChime(1, false);
+          }
+          d.querySelectorAll('.hf-options button').forEach((b, j) => {
+            b.disabled = true;
+            b.classList.toggle('correct', options[j] === current);
+          });
+          nextTimer = setTimeout(showNext, ok ? 180 : 520);
+        }),
+      );
+    };
+    tickTimer = setInterval(() => {
+      if (!d.open) {
+        stopAll();
+        return;
+      }
+      timeLeft--;
+      const tEl = d.querySelector('[data-blitz-time]');
+      if (tEl) tEl.textContent = String(Math.max(0, timeLeft));
+      if (timeLeft <= 0) finishBlitz();
+    }, 1000);
+    showNext();
+  }
+  async function startThreeMinSprint() {
+    const weak = collectMixPool('weak');
+    const learned = collectMixPool('learned');
+    const curItems = chapters[chapter][2].map((c, j) => ({ ch: chapter, j, c }));
+    const merged = [...weak, ...learned, ...curItems].filter(
+      (x, i, arr) => !x.c.points && arr.findIndex((y) => y.c.hz === x.c.hz) === i,
+    );
+    const sourcePool =
+      merged.length >= 6
+        ? merged
+        : [
+            ...merged,
+            ...allVocabFlat.slice(0, 20).map((c, j) => ({ ch: 5, j, c })),
+          ];
+    const earItems = shuffle(sourcePool).slice(0, 4);
+    const readItems = shuffle(sourcePool).slice(0, 4);
+    const writeItems = shuffle(weak.length ? weak : sourcePool).slice(0, 3);
+    const d = modal(root.parentElement);
+    d.classList.add('hf-dialog');
+    let step = 0,
+      hits = 0,
+      combo = 0;
+    const stages = [
+      ...earItems.map((it) => ({ kind: 'ear', it })),
+      ...readItems.map((it) => ({ kind: 'read', it })),
+    ];
+    let sprintTimer = null;
+    const clearSprintTimer = () => {
+      if (sprintTimer) {
+        clearTimeout(sprintTimer);
+        sprintTimer = null;
+      }
+    };
+    d.addEventListener('close', clearSprintTimer);
+    const runWritePhase = async () => {
+      clearSprintTimer();
+      d.innerHTML = '<h3>🚀 ด่าน 3/3 · ฝึกคัด 3 ตัวสุดท้าย</h3><p>กำลังเตรียมกระดาน…</p>';
+      try {
+        const charLists = await Promise.all(
+          writeItems.map((x) => prepare(x.c.variant || x.c.hz)),
+        );
+        if (!d.open) return;
+        const map = lookup ? await lookup : null;
+        const queue = [];
+        writeItems.forEach((x, k) => {
+          const c = x.c;
+          const sound = c.sound || c.hz;
+          charLists[k].forEach((h, ci) => {
+            const entry = map?.get(h);
+            queue.push({
+              c: {
+                hz: h,
+                label: c.points ? c.sound : h,
+                py: charLists[k].length === 1 ? c.py : c.py.split(' ')[ci] || entry?.py || '',
+                th: charLists[k].length > 1 ? `${c.hz} · ${c.th}` : c.th,
+                ex: c.hz,
+                sound,
+              },
+              stage: 1,
+              m: 1,
+              style: c.points ? 'standard' : preferences().style,
+              ch: x.ch,
+              j: x.j,
+              itemCard: c,
+            });
+          });
+        });
+        let qIdx = 0;
+        exercise(
+          core,
+          d,
+          (h, skill, ok) => {
+            const q = queue[qIdx];
+            if (!q) return;
+            recordWriting(q.ch, q.j, q.itemCard, h, skill, ok);
+            if (ok) mark(q.ch, q.j);
+          },
+          queue,
+          '🚀 ซ้อมด่วน · ด่าน 3/3 คัด',
+          (writeHits) => {
+            core.addXp?.(35, 'จบซ้อมด่วน 3 นาที (หู+อ่าน+คัด)!');
+            core.spawnConfetti?.(30);
+            core.showToast?.(`🎉 จบซ้อมด่วน 3 นาที! (+35 XP · คัดผ่าน ${writeHits}/${queue.length})`, '+35 XP');
+            render();
+          },
+          '#163352',
+          true,
+          (nextIdx) => {
+            qIdx = nextIdx;
+          },
+        );
+      } catch {
+        d.close();
+        core.showToast?.('โหลดเส้นขีดไม่สำเร็จ ลองอีกครั้ง');
+      }
+    };
+    const showSprintQuiz = () => {
+      clearSprintTimer();
+      if (step >= stages.length) {
+        runWritePhase();
+        return;
+      }
+      const { kind, it } = stages[step];
+      const current = it.c;
+      const distractors = shuffle(
+        sourcePool.map((x) => x.c).filter((x) => x.th !== current.th && x.hz !== current.hz),
+      ).slice(0, 3);
+      const options = shuffle([current, ...distractors]);
+      const phaseLabel = kind === 'ear' ? 'ด่าน 1/3 · 🎧 ฝึกหู' : 'ด่าน 2/3 · 📖 ฝึกอ่าน';
+      d.innerHTML = `<div class="hf-row"><b>🚀 ${phaseLabel} (${(step % 4) + 1}/4)</b>${button('exit', 'ออก')}</div>
+ <h2 class="hf-question">${kind === 'ear' ? '🎧 ฟังเสียงแล้วเลือกคำ' : display(current)}</h2>
+ ${kind === 'ear' ? `<div class="hf-row" style="justify-content:center">${button('say', '🔊 ฟังอีกครั้ง')}</div>` : ''}
+ <div class="hf-options">${options.map((c, i) => button(i, kind === 'ear' ? `${display(c)} · ${c.th}` : `${c.py} · ${c.th}`)).join('')}</div>
+ <p role="status"></p>`;
+      on(d, 'exit', () => d.close());
+      on(d, 'say', () => core.speak(title(current)));
+      if (kind === 'ear' || preferences().autoSpeak !== false) core.speak(title(current));
+      options.forEach((c, i) =>
+        on(d, i, () => {
+          clearSprintTimer();
+          d.querySelectorAll('.hf-options button').forEach((b, j) => {
+            b.disabled = true;
+            b.classList.toggle('correct', options[j] === current);
+          });
+          const ok = c === current;
+          if (ok) {
+            hits++;
+            combo++;
+            playComboChime(combo, true);
+          } else {
+            combo = 0;
+            playComboChime(1, false);
+          }
+          const goNext = () => {
+            clearSprintTimer();
+            step++;
+            showSprintQuiz();
+          };
+          d.querySelector('p').innerHTML =
+            `${ok ? '✓ ถูกต้อง · ไปต่อ…' : 'เฉลย'} · ${title(current)} ${current.py} · ${current.th}<br>${button('go', 'ไปต่อ →', true)}`;
+          on(d, 'go', goNext);
+          if (ok) sprintTimer = setTimeout(() => d.open && goNext(), 600);
+        }),
+      );
+    };
+    showSprintQuiz();
   }
   render();
 }

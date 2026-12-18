@@ -4,6 +4,7 @@ import {
   preferences,
   saveFlow,
   saveAutoSpeak,
+  playComboChime,
   modeRow,
   paperRows,
   bindChoices,
@@ -313,7 +314,7 @@ export function exercise(
               : 'เขียนให้ครบทุกขีดแล้วกดตรวจ';
     d.innerHTML = `<div class="hlab-row"><b>${title} · ${endless ? `ผ่าน ${hits} (ข้อ ${index + 1})` : `${offset + index + 1}/${offset + queue.length}`}</b><button type="button" class="btn-secondary m1-mini-btn hc-flow-toggle" data-lab="flow" aria-pressed="${flow}">⚡ คัดต่อเนื่อง${flow ? '' : ' (ปิด)'}</button><button type="button" class="btn-secondary m1-mini-btn hc-speak-toggle" data-lab="autospeak" aria-pressed="${autoSpeak}">${autoSpeak ? '🔊 อ่านเสียง' : '🔇 ปิดเสียง'}</button><button type="button" class="btn-secondary m1-mini-btn hc-grid-toggle" data-lab="grid" aria-pressed="${blankPaper}">${blankPaper ? 'กระดาษเปล่า' : 'เส้นประ'}</button>${btn('expand', d.classList.contains('wide') ? 'ย่อ' : 'ขยายเต็มจอ')}${btn('exit', endless ? 'จบ & สรุป' : 'ออก')}</div>
  ${endless ? '' : `<progress value="${offset + index}" max="${offset + queue.length}"></progress>`}
- <small>${styleNames[styles.indexOf(style)]} · ${dictation ? '🎧 ฟังแล้วเขียน' : labels[stage]} · ${stage === 3 ? modes[m] : 'ถูกติดกัน ' + combo + ' ครั้ง'}</small>
+ <small>${styleNames[styles.indexOf(style)]} · ${dictation ? '🎧 ฟังแล้วเขียน' : labels[stage]} · ${stage === 3 ? modes[m] : combo >= 2 ? `<span class="hc-combo-badge">🔥 คอมโบ x${combo}</span>` : 'ถูกติดกัน ' + combo + ' ครั้ง'}</small>
  <h2 class="hlab-prompt">${dictation ? '🎧 ฟังเสียงแล้วเขียน' : stage < 2 ? (c.label || h) + ' · ' + c.py + ' · ' + c.th : stage === 2 ? c.py + ' · ' + c.th : question}</h2>
  <div class="hlab-pair"><div class="hlab-pad"></div><div class="hlab-answer" hidden></div></div>
  <div class="hlab-msg" role="status"></div>
@@ -474,9 +475,11 @@ export function exercise(
       if (ok) {
         hits++;
         combo++;
+        playComboChime(combo, true);
       } else {
         combo = 0;
         missed.add(h);
+        playComboChime(1, false);
       }
       save(h, stage < 2 ? 'trace' : 'write', ok);
       checkpoint?.(index + 1, missed);

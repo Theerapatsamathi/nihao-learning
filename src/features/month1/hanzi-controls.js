@@ -51,6 +51,40 @@ export function saveAutoSpeak(autoSpeak) {
     );
   } catch {}
 }
+let audioCtx = null;
+const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
+export function playComboChime(combo = 1, ok = true) {
+  try {
+    const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
+    if (!AC) return;
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume?.();
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    if (ok) {
+      const idx = Math.min(pentatonic.length - 1, Math.max(0, (combo || 1) - 1));
+      const base = pentatonic[idx];
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(base, now);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.25, now + 0.09);
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+      osc.start(now);
+      osc.stop(now + 0.2);
+    } else {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(220, now);
+      osc.frequency.exponentialRampToValueAtTime(165, now + 0.14);
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.start(now);
+      osc.stop(now + 0.17);
+    }
+  } catch {}
+}
 function paper(i) {
   return `<svg width="32" height="32" viewBox="0 0 36 36" aria-hidden="true"><rect x="1" y="1" width="34" height="34" rx="4" fill="#fffbf3" stroke="${i === 3 ? '#eee8da' : '#e99986'}"/>${i < 2 ? `<path stroke="#e6a394" stroke-width=".9" fill="none" d="M1 18h34M18 1v34${i ? '' : 'M2 2l32 32M2 34L34 2'}"/>` : ''}</svg>`;
 }

@@ -1,4 +1,4 @@
-import { preferences, saveFlow, upgradeSelects } from './hanzi-controls.js';
+import { preferences, saveFlow, playComboChime, upgradeSelects } from './hanzi-controls.js';
 import { lines, trainingDay } from './hanzi-memory.js';
 import {
   exercise,
@@ -1279,7 +1279,10 @@ export function renderHanziMasterTab(core, host) {
         });
         core.speak(currentQ.item.hz);
         if (isCorrect) {
+          playComboChime((activeSession.combo || 0) + 1, true);
           core.addXp?.(5);
+        } else {
+          playComboChime(1, false);
         }
         const answerPayload = { chosenIdx, isCorrect };
         if (isFocusCheck) uiState.focusAnswered = answerPayload;
