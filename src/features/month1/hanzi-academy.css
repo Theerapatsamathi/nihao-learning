@@ -1,0 +1,231 @@
+.hm3-root {
+  min-width: 0;
+}
+.hm3-body {
+  margin-top: 16px;
+}
+.hm3-nav {
+  padding-bottom: 14px;
+  border-bottom: 1px solid #91a6bd55;
+}
+.hm3-root input:not([type='range']) {
+  box-sizing: border-box;
+  font: inherit;
+  border: 1px solid #91a6bd88;
+  border-radius: 12px;
+  background: var(--sys-surface);
+  color: inherit;
+  padding: 9px 12px;
+  max-width: 100%;
+}
+.hm3-tags button,
+.hm3-map button {
+  border-radius: 10px;
+  border: 1px solid #64748b22;
+  padding: 7px;
+  font: inherit;
+  color: #30405a;
+  cursor: pointer;
+}
+.hm3-tags button[aria-pressed='true'],
+.hm3-map button:hover {
+  outline: 2px solid #3886f8;
+}
+.hm3-root .solid {
+  background: #c2f4de;
+  color: #006142;
+}
+.hm3-root .gap {
+  background: #edddff;
+  color: #6827b0;
+}
+.hm3-root .due {
+  background: #fff0bd;
+  color: #875400;
+}
+.hm3-root .new {
+  background: #edf2f8;
+}
+.hm3-root .weak {
+  background: #ffdcdd;
+  color: #a62138;
+}
+.hm3-list {
+  margin: 16px 0;
+}
+.hm3-map {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(45px, 1fr));
+  gap: 6px;
+  margin-top: 12px;
+  max-height: 58vh;
+  overflow: auto;
+  padding: 3px;
+}
+.hm3-map button {
+  font-size: 1.32rem;
+  min-height: 45px;
+}
+.hm3-tags button {
+  font-size: 0.82rem;
+}
+.hm3-task,
+.hm3-words article {
+  padding: 12px;
+  border-bottom: 1px solid #94a3b848;
+  margin: 6px 0;
+}
+.hm3-task {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.hm3-task.current {
+  background: #dff5ff;
+  color: #145072;
+  border-radius: 12px;
+}
+.hm3-games,
+.hm3-paper {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.hm3-games button {
+  min-height: 72px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.hm3-page,
+.hm3-photo {
+  width: 100%;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px #91a6bd55;
+}
+.hm3-photo {
+  max-width: 270px;
+  margin-top: 10px;
+}
+.hm3-crop label {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+.hm3-crop input {
+  width: 65%;
+}
+.hm3-scene {
+  position: relative;
+  width: 157px;
+  height: 157px;
+  margin: auto;
+  background: #f4f7fa;
+  border-radius: 22px;
+  overflow: hidden;
+}
+.hm3-scene > * {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 40px;
+  transition: opacity 0.45s;
+}
+.hm3-ink {
+  stroke-dasharray: 100;
+  animation: hm3draw 0.45s ease-out;
+}
+@keyframes hm3draw {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.hm3-game > svg,
+.hm3-game button svg {
+  width: 98px;
+  max-width: 100%;
+  background: #fff;
+  border-radius: 10px;
+}
+.hm3-game > svg {
+  width: 170px;
+}
+.hm3-game .hlab-row button,
+.hm3-rain button {
+  font-size: 22px;
+}
+.hm3-rain {
+  display: flex;
+  justify-content: space-evenly;
+  height: 245px;
+  align-items: flex-start;
+  background: linear-gradient(#bde4ff33, #79d9bd44);
+  margin-top: 12px;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.hm3-rain button {
+  animation: hm3fall 8s linear forwards;
+}
+.hm3-rain button:nth-child(even) {
+  animation-timing-function: ease-in;
+}
+@keyframes hm3fall {
+  to {
+    transform: translateY(202px);
+  }
+}
+@media (max-width: 610px) {
+  .hm3-paper {
+    grid-template-columns: 1fr;
+  }
+  .hm3-page {
+    max-height: 240px;
+    width: auto;
+    justify-self: center;
+  }
+  .hm3-map {
+    grid-template-columns: repeat(auto-fill, minmax(39px, 1fr));
+  }
+  .hm3-nav {
+    gap: 6px;
+  }
+  .hm3-nav button {
+    font-size: 0.79rem;
+  }
+}
+
+.hm3-root,
+.hm3-body,
+.hm3-paper > div,
+.hm3-body .hlab-row,
+.hm3-root input {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.hm3-root input[type='file'] {
+  width: 100%;
+  font-size: 0.85rem;
+}
+.hm3-detail .hlab-row {
+  margin: 8px auto;
+}
+.hm3-game button,
+.hm3-games button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.hm3-scene div {
+  animation: hm3scene 0.45s ease-out;
+}
+@keyframes hm3scene {
+  from {
+    transform: scale(0.9) translateY(4px);
+  }
+}

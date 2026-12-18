@@ -1,3 +1,4 @@
+import { trainingDay } from './hanzi-memory.js';
 import { shuffle, dashboard, bindDashboard, mountSheet, quiz, puzzle, contrast } from './hanzi-lab.js';
 import { glyphs } from './hanzi-memory.js';
 import './hanzi-master.css';
@@ -64,6 +65,11 @@ function getStore(core) {
 function saveAttempt(core, hz, opts) {
   const prev = getStore(core);
   const next = recordCharAttempt(prev, hz, opts);
+  if (opts.skill) {
+    next.training = trainingDay(prev.training, opts.todayKey, hz, opts.skill, opts.correct);
+    next.training.best = Math.max(next.training.best || 0, next.training.chain || 0);
+    if (next.training.writing >= 6) next.inkDays = { ...prev.inkDays, [opts.todayKey]: true };
+  }
   core.setExt('hanziMaster', next, { reason: 'hanzi-master-attempt' });
   return next;
 }
@@ -180,7 +186,7 @@ function renderHeroHeader(core, store, todayKey) {
       <div class="hm-hero-top">
         <div class="hm-hero-progress-col">
           <div class="hm-hero-meta">
-            <span>ความคืบหน้าคลังอักษรจีน (${stats.startedCount}/${stats.total} ตัวที่เริ่มแล้ว)</span>
+            <span>ความคืบหน้าชุดพื้นฐาน (${stats.startedCount}/${stats.total} ตัวที่เริ่มแล้ว)</span>
             <strong>${stats.pct}%</strong>
           </div>
           <div class="hm-progress-bar" role="progressbar" aria-valuenow="${stats.pct}" aria-valuemin="0" aria-valuemax="100">
@@ -204,6 +210,7 @@ function renderHeroHeader(core, store, todayKey) {
       </div>
 
       <div class="hm-mode-tabs" role="tablist">
+        <button type="button" class="hm-mode-btn ${uiState.mode === 'academy' ? 'active' : ''}" data-hm-mode="academy">🧠 3,000 ตัว · ฝึกวันนี้ · เกม</button>
         <button type="button" class="hm-mode-btn ${uiState.mode === 'memory' ? 'active' : ''}" data-hm-mode="memory">🎧 เขียนตามคำบอก · จุดอ่อน ${ALL_BOOTCAMP_CHARS.filter((c) => store.chars?.[c.hz]?.writeDue <= todayKey).length || ''}</button>
         <button type="button" class="hm-mode-btn ${uiState.mode === 'overview' ? 'active' : ''}" data-hm-mode="overview">🗂️ ชุดสมุดภาพ 8 ด่าน</button>
         <button type="button" class="hm-mode-btn ${uiState.mode === 'flashcard' ? 'active' : ''}" data-hm-mode="flashcard">🃏 แฟลชการ์ด SRS ${dueCount > 0 ? `(${dueCount})` : ''}</button>
@@ -876,7 +883,8 @@ export function renderHanziMasterTab(core, host) {
     if (correct) core.addXp?.(skill === 'trace' ? 1 : 3);
   };
   const memory = uiState.mode === 'memory' ? dashboard(store, todayKey) : null;
-  let bodyHtml = memory?.html || '';
+  let bodyHtml =
+    uiState.mode === 'academy' ? '<section class="hm-pb-card hm3-root"></section>' : memory?.html || '';
   if (uiState.mode === 'overview') {
     bodyHtml = renderOverviewBody(core, store, todayKey);
   } else if (uiState.mode === 'flashcard') {
@@ -901,6 +909,15 @@ export function renderHanziMasterTab(core, host) {
     </div>
   `;
 
+  if (uiState.mode === 'academy') {
+    const root = host.querySelector('.hm3-root');
+    import('./hanzi-academy.js')
+      .then((m) => m.academy(core, root, save))
+      .catch((e) => {
+        console.error(e);
+        root.textContent = 'เปิดคลังไม่ได้ กรุณาเลือกเมนูอีกครั้ง';
+      });
+  }
   if (memory)
     bindDashboard(core, host, save, memory, redraw, (chars) => {
       startDrill(core, { deckId: 'all', chars, count: chars.length * 3 });

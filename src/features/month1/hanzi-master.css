@@ -1034,3 +1034,33 @@ dialog.hm-lab.wide {
 body:has(#tab-hanzi-master.active) .xp-toast:not(:last-child):not(.levelup) {
   display: none;
 }
+
+.hlab-pad[data-grid='1'] {
+  background:
+    linear-gradient(90deg, transparent 49.8%, #edc6b7 50%, transparent 50.2%),
+    linear-gradient(transparent 49.8%, #edc6b7 50%, transparent 50.2%), #fffaf3;
+}
+.hlab-pad[data-grid='2'],
+.hlab-pad[data-grid='3'] {
+  background: #fffaf3;
+}
+.hlab-pad[data-grid='3'] {
+  box-shadow: none;
+}
+.hm3-report {
+  font-size: 0.79rem;
+  margin: 12px 0;
+}
+.hm3-report span {
+  display: inline-block;
+  padding: 4px;
+}
+.hm3-report p {
+  margin: 5px 0;
+}
+.hm3-report button {
+  margin: 3px;
+}
+.hlab-sheet .hlab-row + .hlab-row {
+  margin-top: 8px;
+}

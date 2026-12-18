@@ -147,3 +147,71 @@ export const sentences = {
 export function hasMastery(r) {
   return r?.step >= 2 && ['read', 'meaning', 'write'].every((k) => score(r, k) >= 80);
 }
+
+export function metrics(h, ink) {
+  const refs = lines(h).map(sample),
+    actual = ink.map((p) => (p.length > 1 ? sample(p) : null));
+  const center = (p) => p.points.reduce((s, [x, y]) => [s[0] + x / 13, s[1] + y / 13], [0, 0]);
+  const delta = (a, b) => a.map((x, i) => x - b[i]);
+  const scores = refs.map((b, i) => {
+    const a = actual[i];
+    if (!a) return [0, 0, 0, 0, 0];
+    const e = error(a.points, b.points);
+    const good = error([...a.points].reverse(), b.points) >= e;
+    const diff = delta(center(a), center(b));
+    const gap = actual[i - 1] ? delta(diff, delta(center(actual[i - 1]), center(refs[i - 1]))) : diff;
+    return [
+      refs.some((r) => error(a.points, r.points) + 15 < e) ? 0 : 1,
+      +good,
+      Math.min(a.len, b.len) / Math.max(a.len, b.len),
+      Math.max(0, 1 - Math.hypot(...gap) / 240),
+      Math.max(0, 1 - Math.hypot(...diff) / 260),
+    ];
+  });
+  const values = ['ลำดับ', 'ทิศทาง', 'ความยาว', 'ระยะห่าง', 'สมดุล'].map((name, k) => [
+    name,
+    Math.round((100 * scores.reduce((s, v) => s + v[k], 0)) / Math.max(ink.length, refs.length)),
+  ]);
+  const issue = check(h, ink);
+  const i =
+    issue?.i ??
+    scores
+      .map((v) => v.reduce((a, b) => a + b))
+      .reduce((best, s, j, arr) => (s < arr[best] ? j : best), 0);
+  const p = actual[i],
+    q = refs[i];
+  let hint = issue?.why || 'ตำแหน่งใกล้เคียงต้นแบบ';
+  if (p && (!issue || issue.why.startsWith('ปรับ'))) {
+    const [x, y] = delta(center(p), center(q));
+    if (Math.abs(p.len / q.len - 1) > 0.16) hint = p.len > q.len ? 'ลดความยาวลง' : 'ลากให้ยาวขึ้น';
+    else if (Math.max(Math.abs(x), Math.abs(y)) > 30)
+      hint =
+        'เลื่อน' + (Math.abs(x) > Math.abs(y) ? (x > 0 ? 'ไปทางซ้าย' : 'ไปทางขวา') : y > 0 ? 'ขึ้น' : 'ลง');
+  }
+  return { values, i, hint };
+}
+export function heat(r, day) {
+  if (!r) return 'new';
+  if (r.skills?.write?.streak === 0 || r.step === -1) return 'weak';
+  if (score(r, 'read') >= 70 && (score(r, 'write') ?? 0) < 70) return 'gap';
+  if (r.writeDue <= day) return 'due';
+  return hasMastery(r) ? 'solid' : r.wrongCount > r.correctCount ? 'weak' : 'due';
+}
+export function trainingDay(prev, today, h, skill, ok) {
+  const t = { ...prev },
+    day = t.day === today;
+  if (!day) {
+    t.chain = t.last === new Date(Date.parse(today) - 86400000).toISOString().slice(0, 10) ? t.chain : 0;
+    Object.assign(t, { day: today, checks: 0, correct: 0, writing: 0 });
+  }
+  t.checks++;
+  if (ok) t.correct++;
+  if (ok && ['trace', 'write'].includes(skill)) {
+    t.writing++;
+    if (t.last !== today) {
+      t.last = today;
+      t.chain = (t.chain || 0) + 1;
+    }
+  }
+  return t;
+}

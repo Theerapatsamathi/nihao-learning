@@ -1,5 +1,6 @@
 import sourceUrl from './hanzi-strokes.json?url';
 import {
+  metrics,
   hasMastery,
   sentences,
   glyphs,
@@ -55,7 +56,8 @@ function guide(h, i) {
     `<circle cx="${p[0][0]}" cy="${p[0][1]}" r="26" fill="#0c997a"/><path transform="translate(${x} ${y}) rotate(${angle})" fill="#087eb2" d="M20 0 L-49 -36 V36Z"/>`
   );
 }
-function surface(el, h, stage, ink, color, faded) {
+function surface(el, h, stage, ink, color, faded, ghost = 0) {
+  const ends = new WeakMap();
   const draw = () => {
     el.innerHTML = svg(
       (stage < 2
@@ -63,7 +65,18 @@ function surface(el, h, stage, ink, color, faded) {
             .map((p) => path(p, stage === 0 ? '#aebed3' : `rgba(75,101,145,${faded})`, 52))
             .join('')
         : '') +
-        ink.map((p) => path(p, color)).join('') +
+        ink
+          .map((p) => {
+            const age = performance.now() - ends.get(p);
+            if (ghost === 3 || (ghost === 2 && ends.has(p))) return '';
+            return path(
+              p,
+              color,
+              36,
+              ghost === 1 && ends.has(p) ? 'opacity="' + Math.max(0, 1 - age / 3000) + '"' : '',
+            );
+          })
+          .join('') +
         (stage === 0 ? guide(h, ink.length) : ''),
     );
   };
@@ -89,8 +102,18 @@ function surface(el, h, stage, ink, color, faded) {
   el.onpointerup = (e) => {
     if (active === e.pointerId) {
       ink.at(-1).push(point(e));
+      ends.set(ink.at(-1), performance.now());
       active = null;
       draw();
+      if (ghost === 1) {
+        const end = performance.now() + 3100;
+        function fade() {
+          if (!el.isConnected || el.style.pointerEvents === 'none' || performance.now() > end) return;
+          draw();
+          setTimeout(fade, 65);
+        }
+        fade();
+      }
     }
   };
   el.onpointercancel = el.onlostpointercapture = (e) => {
@@ -116,7 +139,18 @@ function prompt(c, m) {
   ][m];
   return { question, sound: m === 4 ? sentence : c.hz };
 }
-function exercise(core, d, save, queue, title, finish, color = '#102342', sheet = false) {
+export { modal, svg, path, shape, surface, guide };
+export function exercise(
+  core,
+  d,
+  save,
+  queue,
+  title,
+  finish,
+  color = '#102342',
+  sheet = false,
+  checkpoint,
+) {
   let index = 0,
     hits = 0,
     combo = 0;
@@ -127,7 +161,7 @@ function exercise(core, d, save, queue, title, finish, color = '#102342', sheet 
     if (!completed && dashboardOpen) finish?.();
   });
   function render() {
-    const { c, stage, m, preview } = queue[index],
+    const { c, stage, m, preview, ghost = 0, grid = 0, offset = 0 } = queue[index],
       h = c.hz;
     const { question, sound } = prompt(c, m);
     const ink = [];
@@ -135,8 +169,8 @@ function exercise(core, d, save, queue, title, finish, color = '#102342', sheet 
       const b = d.querySelector(`[data-lab="${id}"]`);
       if (b) b.onclick = fn;
     };
-    d.innerHTML = `<div class="hlab-row"><b>${title} · ${index + 1}/${queue.length}</b>${btn('expand', d.classList.contains('wide') ? 'ย่อ' : 'ขยายเต็มจอ')}${btn('exit', 'ออก')}</div>
- <progress value="${index}" max="${queue.length}"></progress>
+    d.innerHTML = `<div class="hlab-row"><b>${title} · ${offset + index + 1}/${offset + queue.length}</b>${btn('expand', d.classList.contains('wide') ? 'ย่อ' : 'ขยายเต็มจอ')}${btn('exit', 'ออก')}</div>
+ <progress value="${offset + index}" max="${offset + queue.length}"></progress>
  <small>${labels[stage]} · ${stage === 3 ? modes[m] : 'ถูกติดกัน ' + combo + ' ครั้ง'}</small>
  <h2>${stage < 2 ? h + ' · ' + c.py + ' · ' + c.th : stage === 2 ? c.py + ' · ' + c.th : question}</h2>
  <div class="hlab-pair"><div class="hlab-pad"></div><div class="hlab-answer" hidden></div></div>
@@ -152,10 +186,14 @@ function exercise(core, d, save, queue, title, finish, color = '#102342', sheet 
     const pad = d.querySelector('.hlab-pad'),
       msg = d.querySelector('.hlab-msg'),
       actions = d.querySelector('.actions');
+    pad.dataset.grid = grid;
+    if (title.startsWith('🐉'))
+      d.querySelector('small').textContent =
+        'พลังบอส ' + '♥'.repeat(Math.max(0, 5 - hits)) + ' · ' + modes[m];
     if (preview) {
       pad.innerHTML = shape(h, () => '#142340');
       actions.hidden = true;
-      let left = 5;
+      let left = Number(preview) === 2 ? 2 : 5;
       const tick = () => {
         if (!pad.isConnected || !d.open) return;
         if (left) {
@@ -176,7 +214,8 @@ function exercise(core, d, save, queue, title, finish, color = '#102342', sheet 
       stage,
       ink,
       color,
-      Math.max(0.1, 0.32 - 0.22 * (index / queue.length - 0.25) * 4),
+      Math.max(0.1, 0.32 - 0.22 * ((offset + index) / (offset + queue.length) - 0.25) * 4),
+      ghost,
     );
     act('sound', () => core.speak(sound));
     act('undo', () => {
@@ -188,6 +227,8 @@ function exercise(core, d, save, queue, title, finish, color = '#102342', sheet 
       draw();
     });
     msg.textContent = stage === 0 ? 'เริ่มที่จุดสีเขียว แล้วลากตามลูกศร' : 'เขียนให้ครบทุกขีดแล้วกดตรวจ';
+    if (ghost)
+      msg.textContent = ['', 'หมึกจางใน 3 วินาที', 'ซ่อนทุกขีดเมื่อยกปากกา', 'หมึกล่องหน · กดตรวจเพื่อดูผล'][ghost];
     function submit(giveup) {
       if (!giveup && !ink.length) {
         msg.textContent = 'ลองเขียนก่อน หรือเลือกนึกไม่ออก';
@@ -203,6 +244,7 @@ function exercise(core, d, save, queue, title, finish, color = '#102342', sheet 
         missed.add(h);
       }
       save(h, stage < 2 ? 'trace' : 'write', ok);
+      checkpoint?.(index + 1, missed);
       if (!sheet && !ok && !queue[index].repeat && queue.length > 1)
         queue.splice(index + 3, 0, { c, stage: 3, m: 1, repeat: true });
       const answer = d.querySelector('.hlab-answer');
@@ -232,6 +274,46 @@ function exercise(core, d, save, queue, title, finish, color = '#102342', sheet 
         step();
       };
       act('demo', demo);
+      if (!giveup) {
+        const report = document.createElement('div');
+        report.className = 'hm3-report';
+        actions.after(report);
+        const review = () => {
+          const { values, i, hint } = metrics(h, ink);
+          report.innerHTML =
+            values.map(([k, n]) => `<span>${k} <b>${n}%</b></span>`).join('') +
+            `<p>ขีด ${i + 1} · ${hint} · คะแนนประมาณ</p>` +
+            btn('overlay', 'ซ้อนต้นแบบ') +
+            btn('repair', 'แก้เฉพาะขีด ' + (i + 1));
+          act('overlay', () => {
+            pad.innerHTML = svg(
+              lines(h)
+                .map((p) => path(p, '#2ebfc07a', 65))
+                .join('') + ink.map((p) => path(p, color)).join(''),
+            );
+          });
+          act('repair', () => {
+            const redo = [];
+            pad.style.pointerEvents = '';
+            surface(pad, h, 1, redo, color, 0.24);
+            report.innerHTML =
+              '<p>เขียนขีดที่ ' +
+              (i + 1) +
+              ' ใหม่บนช่องซ้าย · ฝึกซ้ำไม่เปลี่ยนคะแนนเดิม</p>' +
+              btn('apply', 'เทียบอีกครั้ง');
+            act('apply', () => {
+              if (!redo.length) return;
+              ink[i] = redo.at(-1);
+              ink.splice(lines(h).length);
+              pad.style.pointerEvents = 'none';
+              pad.innerHTML = svg(ink.map((p) => path(p, color)).join(''));
+              msg.textContent = check(h, ink)?.why || '✓ แก้ถูกต้องแล้ว';
+              review();
+            });
+          });
+        };
+        review();
+      }
       act('next', () => {
         if (++index < queue.length) {
           render();
@@ -256,7 +338,7 @@ export function mountSheet(core, host, c, save, finish, color) {
   function paint() {
     el.innerHTML = `<div class="hlab-row"><b>ฝึกคัด · ${n} ช่อง</b>${levels.map((v, i) => `<button type="button" class="m1-chip ${v === n ? 'active' : ''}" data-size="${v}">${['Quick', 'Standard', 'Intensive', 'Master'][i]} ${v}</button>`).join('')}</div>
  <div class="hlab-plan">${labels.map((l, j) => `<div>${l}<strong>${Array.from({ length: n }, (_, i) => phase(i, n)).filter((v) => v === j).length} ช่อง</strong></div>`).join('')}</div>
- <div class="hlab-row">${btn('start', 'เริ่มคัด ' + n + ' ช่อง', true)}${btn('hide', 'ดู 5 วิ → ซ่อนแล้วเขียน')}${btn('blind', 'สอบทันที')}</div><small>ปรับจำนวนเริ่มต้นตามผลเขียนเอง · ตรวจจากรูปและลำดับขีดโดยประมาณ</small>`;
+ <div class="hlab-row"><select aria-label="เส้นตาราง" class="hm3-grid"><option>米 ตารางแปดทิศ</option><option>田 สี่ช่อง</option><option>方 ตารางเปล่า</option><option>ไม่มีเส้น</option></select>${btn('ghost', 'หมึกหาย 4 รอบ')}</div><div class="hlab-row">${btn('start', 'เริ่มคัด ' + n + ' ช่อง', true)}${btn('hide', 'ดู 5 วิ → ซ่อนแล้วเขียน')}${btn('blind', 'สอบทันที')}</div><small>ปรับจำนวนเริ่มต้นตามผลเขียนเอง · ตรวจจากรูปและลำดับขีดโดยประมาณ</small>`;
     el.querySelectorAll('[data-size]').forEach(
       (b) =>
         (b.onclick = () => {
@@ -276,7 +358,10 @@ export function mountSheet(core, host, c, save, finish, color) {
                 m: Math.max(0, i - Math.ceil(0.75 * n)) % 5,
               }))
             : [{ c, stage: 2, preview: b.dataset.lab === 'hide', m: 1 }];
-          exercise(core, modal(host), save, q, 'ฝึกเขียน', finish, color, start);
+          const ghost = b.dataset.lab === 'ghost';
+          const jobs = ghost ? [0, 1, 2, 3].map((g) => ({ c, stage: g ? 2 : 0, m: 1, ghost: g })) : q;
+          for (const job of jobs) job.grid = el.querySelector('.hm3-grid').selectedIndex;
+          exercise(core, modal(host), save, jobs, 'ฝึกเขียน', finish, color, start || ghost);
         }),
     );
   }
@@ -381,19 +466,20 @@ const parts = {
   右: ['𠂇口', 2],
 };
 export function puzzle(root, h) {
-  const [names, ...cuts] = parts[h] || [
+  const [labelsText, ...cuts] = parts[h] || [
     '',
     ...lines(h)
       .slice(1)
       .map((_, i) => i + 1),
   ];
+  const names = [...labelsText];
   const groups = cuts.length + 1;
   const colors = ['#1565c0', '#d45616', '#00826c', '#8a4cca'];
   const group = (i) => cuts.filter((n) => n <= i).length;
   const tile = (j) => shape(h, (i) => (group(i) === j ? colors[j % 4] : 'transparent'));
   let next = 0,
     drag;
-  root.innerHTML = `<details><summary>🧩 ${names ? [...names].join(' + ') : 'แยกทีละขีด'} · เกมประกอบอักษร</summary><small>เรื่องเล่าใช้ช่วยจำ · แตะหรือลากชิ้นส่วนตามลำดับขีดเข้ากรอบ</small><div class="hlab-row"><div class="hlab-target"></div><div class="hlab-pieces"></div></div><span role="status"></span></details>`;
+  root.innerHTML = `<details><summary>🧩 ${names.length ? [...names].join(' + ') : 'แยกทีละขีด'} · เกมประกอบอักษร</summary><small>เรื่องเล่าใช้ช่วยจำ · แตะหรือลากชิ้นส่วนตามลำดับขีดเข้ากรอบ</small><div class="hlab-row"><div class="hlab-target"></div><div class="hlab-pieces"></div></div><span role="status"></span></details>`;
   const target = root.querySelector('.hlab-target'),
     pieces = root.querySelector('.hlab-pieces'),
     msg = root.querySelector('[role=status]');
@@ -434,7 +520,7 @@ export function puzzle(root, h) {
     });
   }
   function pick(j) {
-    if (names && names[j] === names[next]) j = next;
+    if (names.length && names[j] === names[next]) j = next;
     if (j !== next) {
       msg.textContent = 'ลองดูว่าขีดไหนมาก่อน';
       return;
