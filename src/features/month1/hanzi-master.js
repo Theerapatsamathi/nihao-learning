@@ -39,7 +39,7 @@ import { buildPictureBookSvg, getPictureBookMeta } from './hanzi-picture-art.js'
 import { computeNextFsrs } from '../../modules/srs-sm2.js';
 
 const uiState = {
-  mode: 'overview', // 'overview' | 'flashcard' | 'focus' | 'copy' | 'drill' | 'confusables'
+  mode: 'foundation', // 'overview' | 'flashcard' | 'focus' | 'copy' | 'drill' | 'confusables'
   selectedDeckId: 'numbers-core',
   // Focus Learn (Picture-Book) state
   focusBatch: [],
@@ -196,7 +196,7 @@ function renderHeroHeader(core, store, todayKey) {
 
   return `
     <div class="hm-hero">
-      <div class="hm-hero-top">
+      <div class="hm-hero-top" ${uiState.mode === 'foundation' ? 'style="display:none"' : ''}>
         <div class="hm-hero-progress-col">
           <div class="hm-hero-meta">
             <span>ความคืบหน้าชุดพื้นฐาน (${stats.startedCount}/${stats.total} ตัวที่เริ่มแล้ว)</span>
@@ -223,6 +223,7 @@ function renderHeroHeader(core, store, todayKey) {
       </div>
 
       <div class="hm-mode-tabs" role="tablist">
+        <button type="button" class="hm-mode-btn ${uiState.mode === 'foundation' ? 'active' : ''}" data-hm-mode="foundation">🌱 ปูพื้นฐานจากศูนย์</button>
         <button type="button" class="hm-mode-btn ${uiState.mode === 'academy' ? 'active' : ''}" data-hm-mode="academy">🧠 3,000 ตัว · ฝึกวันนี้ · เกม</button>
         <button type="button" class="hm-mode-btn ${uiState.mode === 'memory' ? 'active' : ''}" data-hm-mode="memory">🎧 เขียนตามคำบอก · จุดอ่อน ${ALL_BOOTCAMP_CHARS.filter((c) => store.chars?.[c.hz]?.writeDue <= todayKey).length || ''}</button>
         <button type="button" class="hm-mode-btn ${uiState.mode === 'overview' ? 'active' : ''}" data-hm-mode="overview">🗂️ ชุดสมุดภาพ 8 ด่าน</button>
@@ -865,7 +866,9 @@ export function renderHanziMasterTab(core, host) {
   const memory = uiState.mode === 'memory' ? dashboard(store, todayKey) : null;
   let bodyHtml =
     uiState.mode === 'academy' ? '<section class="hm-pb-card hm3-root"></section>' : memory?.html || '';
-  if (uiState.mode === 'overview') {
+  if (uiState.mode === 'foundation')
+    bodyHtml = '<section class="hm-pb-card hf-root">กำลังเปิดบทเรียน…</section>';
+  else if (uiState.mode === 'overview') {
     bodyHtml = renderOverviewBody(core, store, todayKey);
   } else if (uiState.mode === 'flashcard') {
     bodyHtml = renderFlashcardBody(core, store, todayKey);
@@ -889,6 +892,21 @@ export function renderHanziMasterTab(core, host) {
     </div>
   `;
 
+  if (uiState.mode === 'foundation') {
+    const root = host.querySelector('.hf-root');
+    import('./hanzi-foundation.js')
+      .then((m) => {
+        if (root.isConnected)
+          m.foundation(core, root, save, (mode) => {
+            uiState.mode = mode;
+            redraw();
+          });
+      })
+      .catch((error) => {
+        console.error(error);
+        root.textContent = 'เปิดบทเรียนไม่ได้ กรุณาเลือกเมนูอีกครั้ง';
+      });
+  }
   if (uiState.mode === 'academy') {
     const root = host.querySelector('.hm3-root');
     import('./hanzi-academy.js')

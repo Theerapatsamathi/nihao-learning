@@ -1,0 +1,603 @@
+import './hanzi-foundation.css';
+import { chapters, directory, topics, vocab, strokes } from './hanzi-foundation-data.js';
+import extra from './hanzi-foundation-strokes.json' with { type: 'json' };
+import { glyphs, lines, check } from './hanzi-memory.js';
+import { modal, exercise, surface, svg, path, guide, shuffle } from './hanzi-lab.js';
+import { preferences } from './hanzi-controls.js';
+import { bank, loadInk } from './hanzi-academy.js';
+
+for (const [k, g] of Object.entries(extra)) if (k !== 'notice' && !glyphs[k]) glyphs[k] = g;
+for (const s of strokes) glyphs[s.hz] = { medians: [s.points.map(([x, y]) => [x, 900 - y])] };
+const button = (id, text, main = false) =>
+  `<button type="button" data-found="${id}" class="${main ? 'btn-primary' : 'btn-secondary'} m1-mini-btn">${text}</button>`;
+const title = (c) => c.sound || c.hz;
+const display = (c) => (c.points ? svg(path(c.points, 'currentColor', 68)) : c.hz);
+const picture = ['🔢', '👪', '🖐️', '🌿', '📅', '🎨', '🍚', '🏃', '⚖️', '🏠'];
+const hues = [
+  '',
+  '#e0544e',
+  '#f8cc35',
+  '#3778c9',
+  '#2d9e61',
+  '#fff',
+  '#242424',
+  '#aaa',
+  '#fea5bb',
+  '#aa65dc',
+  '#ef8c22',
+  '#895535',
+  '#d5aa39',
+  '#bac6cf',
+  '#30374d',
+];
+const on = (el, k, f) => {
+  const target = el.querySelector(`[data-found="${k}"]`);
+  if (target) target.onclick = f;
+};
+const count = (done, i) => chapters[i][2].filter((_, j) => done[i + '-' + j]).length;
+const rootNote = (c) =>
+  ({
+    肉: '月 ในคำเกี่ยวกับร่างกายมักมาจาก 肉 เช่น 腿',
+    月: '月 ใน 明 หมายถึงดวงจันทร์ ส่วน 月 ใน 腿 มาจาก 肉',
+    邑: '阝 อยู่ด้านขวา มักเกี่ยวกับเมืองหรือสถานที่',
+    阜: '阝 อยู่ด้านซ้าย เดิมสื่อถึงเนินดิน',
+    玉: 'เมื่อเป็นส่วนประกอบด้านซ้ายมักเขียน 王',
+    大: 'ลองหาส่วนที่เหมือน 大 ในตัวอย่างด้านล่าง',
+  })[c.hz] || 'สังเกตส่วนที่ซ้ำกันในตัวอย่าง บางตัวใช้เป็นส่วนประกอบโดยไม่ได้บอกความหมายโดยตรง';
+const total = chapters.reduce((sum, x) => sum + x[2].length, 0);
+const flowPrefKey = 'nihao.hanzi.foundation.v1';
+function loadFlowPrefs() {
+  try {
+    const p = JSON.parse(localStorage.getItem(flowPrefKey));
+    if (p)
+      return {
+        padMode: ['trace', 'blind', 'demo'].includes(p.padMode) ? p.padMode : 'trace',
+        reps: p.reps === 'drill' ? 'drill' : 'once',
+      };
+  } catch {}
+  return { padMode: 'trace', reps: 'once' };
+}
+function saveFlowPrefs(p) {
+  try {
+    localStorage.setItem(flowPrefKey, JSON.stringify({ padMode: p.padMode, reps: p.reps }));
+  } catch {}
+}
+export function foundation(core, root, save, go) {
+  const get = () => core.getExt('hanziFoundation', 'zh') || {};
+  const put = (data) =>
+    core.setExt('hanziFoundation', data, { course: 'zh', reason: 'hanzi-foundation' });
+  let chapter = get().chapter || 0,
+    idx = get().positions?.[chapter] || 0;
+  const flowPrefs = loadFlowPrefs();
+  let padMode = flowPrefs.padMode;
+  let repsMode = flowPrefs.reps;
+  let inlineTimer = null;
+  const clearInlineTimer = () => {
+    if (inlineTimer !== null) {
+      clearTimeout(inlineTimer);
+      inlineTimer = null;
+    }
+  };
+  let lookup;
+  const lex = () =>
+    (lookup ??= bank()
+      .then((a) => new Map(a.map((c) => [c.hz, c])))
+      .catch((e) => {
+        lookup = null;
+        throw e;
+      }));
+  const study = (i, j = get().positions?.[i] || 0) => {
+    clearInlineTimer();
+    chapter = i;
+    idx = j;
+    put({ chapter, positions: { ...get().positions, [i]: j } });
+    render();
+  };
+  function mark(i, j) {
+    const key = i + '-' + j;
+    if (!get().done?.[key]) put({ done: { ...get().done, [key]: true } });
+  }
+  async function prepare(hz) {
+    const chars = strokes.some((s) => s.hz === hz) ? [hz] : [...hz];
+    if (chars.some((h) => !glyphs[h])) {
+      const map = await lex();
+      await loadInk(chars.filter((h) => !glyphs[h]).map((h) => map.get(h)));
+    }
+    return chars;
+  }
+  function recordWriting(i, j, c, h, skill, ok) {
+    if (!c.points && /^[一-龥]$/.test(h)) save(h, skill, ok);
+    const key = i + '-' + j,
+      previous = get().writing?.[key] || { tries: 0, hits: 0 };
+    put({
+      writing: {
+        ...get().writing,
+        [key]: { tries: previous.tries + 1, hits: previous.hits + Number(ok) },
+      },
+    });
+  }
+  function stagesFor(blind) {
+    if (repsMode === 'drill') return blind ? [0, 2, 2] : [0, 0, 2];
+    return [blind ? 2 : 0];
+  }
+  async function practiceBatch(list, startIndex, blind = false, customTitle = '') {
+    const i = chapter;
+    try {
+      const charLists = await Promise.all(list.map((item) => prepare(item.variant || item.hz)));
+      if (!root.isConnected || i !== chapter) return;
+      const map = lookup ? await lookup : null;
+      const stages = stagesFor(blind);
+      const queue = [];
+      const itemTotals = new Map();
+      const itemHits = new Map();
+      list.forEach((c, offset) => {
+        const itemIndex = startIndex + offset;
+        const chars = charLists[offset];
+        const sound = c.sound || c.hz;
+        let countForItem = 0;
+        for (const stage of stages) {
+          chars.forEach((h, k) => {
+            const entry = map?.get(h);
+            queue.push({
+              c: {
+                hz: h,
+                label: c.points ? c.sound : h,
+                py: chars.length === 1 ? c.py : c.py.split(' ')[k] || entry?.py || '',
+                th: chars.length > 1 ? (stage >= 2 ? 'ความหมายรวม · ' : c.hz + ' · ') + c.th : c.th,
+                ex: c.hz,
+                sound,
+              },
+              stage,
+              m: 1,
+              style: c.points ? 'standard' : preferences().style,
+              itemIndex,
+              itemCard: c,
+            });
+            countForItem++;
+          });
+        }
+        itemTotals.set(itemIndex, countForItem);
+        itemHits.set(itemIndex, 0);
+      });
+      let lastCompletedIndex = idx;
+      let currentQueueIdx = 0;
+      const record = (h, skill, ok) => {
+        const q = queue[currentQueueIdx];
+        if (!q) return;
+        recordWriting(i, q.itemIndex, q.itemCard, h, skill, ok);
+        if (ok) {
+          const nextHits = (itemHits.get(q.itemIndex) || 0) + 1;
+          itemHits.set(q.itemIndex, nextHits);
+          if (nextHits >= itemTotals.get(q.itemIndex)) {
+            mark(i, q.itemIndex);
+            lastCompletedIndex = Math.max(lastCompletedIndex, q.itemIndex);
+          }
+        }
+      };
+      const label =
+        customTitle ||
+        (blind ? 'เขียนเองต่อเนื่อง' : 'คัดต่อเนื่อง') +
+          (list.length > 1 ? ` (${list.length} รายการ)` : '');
+      exercise(
+        core,
+        modal(root.parentElement),
+        record,
+        queue,
+        label,
+        () => {
+          const items = chapters[i][2];
+          const nextPos = Math.min(items.length - 1, lastCompletedIndex + (list.length > 1 ? 0 : 1));
+          if (lastCompletedIndex >= startIndex && nextPos !== idx) study(i, nextPos);
+          else render();
+        },
+        '#163352',
+        true,
+        (nextQIdx) => {
+          currentQueueIdx = nextQIdx;
+        },
+      );
+    } catch (error) {
+      console.error(error);
+      core.showToast?.('โหลดเส้นขีดไม่สำเร็จ ลองอีกครั้ง');
+    }
+  }
+  function render() {
+    clearInlineTimer();
+    const [name, desc, items] = chapters[chapter],
+      c = items[idx],
+      done = get().done || {},
+      key = chapter + '-' + idx;
+    const written = get().writing?.[key],
+      completed = Object.keys(done).length;
+    const activeText = c.variant || c.hz;
+    const isWord = chapter === 5;
+    const topicStart = isWord ? vocab.slice(0, c.topic).flat().length : 0;
+    const part = isWord ? vocab[c.topic] : items;
+    const hint = c.note || (chapter === 2 ? rootNote(c) : 'ฟังเสียงทั้งคำ แล้วลองเขียนทีละตัวจากซ้ายไปขวา');
+    const batchSize = items.length <= 15 ? items.length - idx : Math.min(10, items.length - idx);
+    const batchItems = items.slice(idx, idx + batchSize);
+    const batchLabel =
+      items.length <= 15 && idx === 0
+        ? `ทั้งบท (${batchSize} ตัว)`
+        : batchSize > 1
+          ? `ต่อเนื่อง ${batchSize} ตัว`
+          : 'ตัวนี้';
+    root.innerHTML = `<div class="hf-head"><div><strong>ระดับ 0 · ปูพื้นฐานจากศูนย์</strong><small>เขียนลงช่องซ้ายได้เลย ผ่านแล้วไหลไปตัวถัดไปอัตโนมัติ</small></div><div><b>${completed} / ${total} รายการ</b><progress max="${total}" value="${completed}"></progress></div></div>
+ <div class="hf-layout"><nav aria-label="บทเรียนพื้นฐาน">${chapters.map(([t, , a], i) => `<button type="button" data-chapter="${i}" aria-current="${chapter === i ? 'step' : 'false'}"><span>${i + 1}</span><b>${t}</b><small>${count(done, i)}/${a.length} ${get().best?.[i] >= 80 ? '✓' : ''}</small></button>`).join('')}
+ ${button('directory', 'ค้นหมวดนำ 214 หมวด')}</nav>
+ <section class="hf-main"><div class="hf-row"><h3>${name}</h3>${chapter === 2 ? button('browse', 'ดูทั้ง 214 หมวด') : ''}<small>รายการที่ ${idx + 1} / ${items.length}</small></div><p>${desc}</p>
+ ${isWord ? `<div class="hf-row">${button('topics', picture[c.topic] + ' ' + topics[c.topic] + ' · เปลี่ยนหมวด')}<small>${idx - topicStart + 1} / ${part.length} คำ</small></div>` : ''}
+ <div class="hf-card"><div class="hf-demo" aria-label="กระดานฝึกเขียนและสาธิตลำดับขีด">
+  <div class="hf-pad-stage"></div>
+  <div class="hf-pad-status" role="status">กำลังเตรียมกระดาน…</div>
+  <div class="hf-pad-tabs" role="group" aria-label="โหมดกระดาน">
+   <button type="button" data-pad-mode="trace" aria-pressed="${padMode === 'trace'}">คัดตาม</button>
+   <button type="button" data-pad-mode="blind" aria-pressed="${padMode === 'blind'}">เขียนเอง</button>
+   <button type="button" data-pad-mode="demo" aria-pressed="${padMode === 'demo'}">ดูตัวอย่าง</button>
+  </div>
+  <div class="hf-pad-tools" ${padMode === 'demo' ? 'hidden' : ''}>
+   <button type="button" class="btn-secondary m1-mini-btn" data-found="pad-undo">ย้อนขีด</button>
+   <button type="button" class="btn-secondary m1-mini-btn" data-found="pad-clear">ล้าง</button>
+  </div>
+ </div>
+ <div class="hf-info"><div class="hf-hz">${c.points ? c.sound : c.hz}${c.variant ? ' → ' + c.variant : ''}${chapter === 6 ? (idx === 5 || idx === 7 ? '？' : '。') : ''}</div>
+ <b class="hf-py">${c.py}</b><strong>${isWord && c.topic === 5 && hues[idx - topicStart] ? `<i style="background:${hues[idx - topicStart]}"></i>` : ''}${c.th}</strong>
+ <p>${hint}</p>
+ ${
+   c.parts
+     ? `<div class="hf-parts">${c.parts
+         .split(' ')
+         .map((x) => `<span>${x}</span>`)
+         .join('')}</div>`
+     : ''
+ }
+ ${c.examples || c.example ? `<div class="hf-ex">ลองสังเกต ${[...(c.examples || c.example)].map((h) => button('ex' + h, h)).join('')}</div>` : ''}
+ <div class="hf-row">${button('listen', '♫ ฟังเสียง')}${button('animate', '↻ ดูลำดับขีด')}</div>
+ <div class="hf-reps" role="group" aria-label="จำนวนรอบต่อตัว">
+  <small>รอบต่อตัว:</small>
+  <button type="button" data-reps="once" aria-pressed="${repsMode === 'once'}">1 รอบ (ไว)</button>
+  <button type="button" data-reps="drill" aria-pressed="${repsMode === 'drill'}">คัดตาม 2 + เขียนเอง 1</button>
+ </div></div></div>
+ <div class="hf-row hf-actions">${button('trace', '⚡ คัด' + batchLabel, true)}${button('blind', '✍️ เขียนเอง' + batchLabel)}${c.variant ? button('full', 'คัดรูปเต็ม') : ''}${button('game', chapter === 6 ? 'เกมเรียงคำ' : 'เกมจับคู่')}${button('test', 'สอบท้ายบท')}</div>
+ <small>${written ? 'เขียนถูก ' + written.hits + ' จาก ' + written.tries + ' ครั้ง · ' : ''}${get().best?.[chapter] !== undefined ? 'สอบดีที่สุด ' + get().best[chapter] + '% · ' : ''}${done[key] ? '✓ เรียนแล้ว' : 'เขียนผ่านครบช่องซ้ายหรือกดเรียนแล้วเพื่อบันทึก'}</small>
+ <div class="hf-row hf-footer">${button('prev', '← ก่อนหน้า')}${button('pick', 'ดูรายการ')}${button('next', (done[key] ? 'ต่อไป' : 'เรียนแล้ว') + ' →', true)}</div>
+ </section></div><div class="hf-row hf-end"><small>เรียนต่อเมื่อพร้อม</small>${button('overview', 'สมุดภาพ 80 ตัว')}${button('academy', 'คลัง 3,000 ตัว')}<a href="/data/ATTRIBUTION.txt" target="_blank">ที่มาคำศัพท์</a></div>`;
+    root
+      .querySelectorAll('[data-chapter]')
+      .forEach((b) => (b.onclick = () => study(+b.dataset.chapter)));
+    const nav = root.querySelector('nav'),
+      active = nav.querySelector('[aria-current=step]');
+    nav.scrollLeft = active.offsetLeft - nav.firstElementChild.offsetLeft;
+    const bind = (k, f) => on(root, k, f);
+    bind('next', () => {
+      mark(chapter, idx);
+      if (idx + 1 < items.length) study(chapter, idx + 1);
+      else if (chapter < 6) study(chapter + 1);
+      else {
+        render();
+        quiz(true);
+      }
+    });
+    bind('prev', () =>
+      idx ? study(chapter, idx - 1) : study(chapter - 1, chapters[chapter - 1][2].length - 1),
+    );
+    root.querySelector('[data-found=prev]').disabled = !chapter && !idx;
+    bind('overview', () => go('overview'));
+    bind('academy', () => go('academy'));
+    bind('trace', () => practiceBatch(batchItems, idx, false));
+    bind('blind', () => practiceBatch(batchItems, idx, true));
+    bind('full', () => practiceBatch([{ ...c, variant: '' }], idx, false, 'คัดรูปเต็ม · ' + c.hz));
+    bind('listen', () => core.speak(title(c) + (chapter === 6 && [5, 7].includes(idx) ? '？' : '')));
+    bind('test', () => quiz(true));
+    bind('game', () => (chapter === 6 ? arrange(c) : quiz(false)));
+    bind('browse', () => picker(directory, 'หมวดนำคังซี · 214 หมวด', true));
+    bind('directory', () => picker(directory, 'หมวดนำคังซี · 214 หมวด', true));
+    bind('pick', () => picker(part, isWord ? topics[c.topic] : name, false, topicStart));
+    bind('topics', () => {
+      const d = modal(root.parentElement);
+      d.innerHTML = `<h3>เลือกหมวดคำศัพท์</h3><div class="hf-options">${topics.map((t, i) => button(i, picture[i] + ' ' + t + ' · ' + vocab[i].length)).join('')}</div>${button('close', 'ปิด')}`;
+      on(d, 'close', () => d.close());
+      topics.forEach((_, i) =>
+        on(d, i, () => {
+          d.close();
+          study(5, vocab.slice(0, i).flat().length);
+        }),
+      );
+    });
+    for (const h of c.examples || c.example || '')
+      bind('ex' + h, async () => {
+        const entry = (await lex().catch(() => new Map())).get(h);
+        if (!root.isConnected || idx !== items.indexOf(c) || chapters[chapter][2] !== items) return;
+        const d = modal(root.parentElement);
+        d.innerHTML = `<h2>${h}</h2><p>${entry ? entry.py + ' · ' + entry.th : { 蚂: 'mǎ · มดในคำว่า 蚂蚁', 蚁: 'yǐ · มด' }[h] || ''}</p><div class="hf-row">${button('s', 'ฟังเสียง')}${button('close', 'กลับ')}</div>`;
+        on(d, 's', () => core.speak(h));
+        on(d, 'close', () => d.close());
+      });
+    root.querySelectorAll('[data-reps]').forEach((b) => {
+      b.onclick = () => {
+        repsMode = b.dataset.reps;
+        saveFlowPrefs({ padMode, reps: repsMode });
+        render();
+      };
+    });
+    const stage = root.querySelector('.hf-pad-stage');
+    const padStatus = root.querySelector('.hf-pad-status');
+    const padTools = root.querySelector('.hf-pad-tools');
+    root.querySelectorAll('[data-pad-mode]').forEach((b) => {
+      b.onclick = () => {
+        padMode = b.dataset.padMode;
+        saveFlowPrefs({ padMode, reps: repsMode });
+        root
+          .querySelectorAll('[data-pad-mode]')
+          .forEach((btnEl) => btnEl.setAttribute('aria-pressed', String(btnEl === b)));
+        if (padTools) padTools.hidden = padMode === 'demo';
+        mountStage();
+      };
+    });
+    async function showDemo() {
+      clearInlineTimer();
+      stage.dataset.padToken = '';
+      const view = document.createElement('div');
+      stage.replaceChildren(view);
+      padStatus.textContent = 'กำลังแสดงลำดับขีด…';
+      try {
+        const chars = await prepare(activeText);
+        if (!view.isConnected) return;
+        const style = c.points ? 'standard' : preferences().style;
+        let ci = 0;
+        function play() {
+          const refs = lines(chars[ci], style);
+          let n = 0;
+          function frame() {
+            if (!view.isConnected) return;
+            view.innerHTML = svg(
+              refs.map((p, i) => path(p, i < n ? '#132b46' : '#ced8e6', 46)).join('') + guide(refs, n),
+            );
+            padStatus.textContent = `${chars.length > 1 ? chars[ci] + ' · ' : ''}ขีด ${Math.min(n + 1, refs.length)} / ${refs.length}`;
+            if (n++ < refs.length) inlineTimer = setTimeout(frame, 850);
+            else if (++ci < chars.length) inlineTimer = setTimeout(play, 450);
+            else padStatus.textContent = 'ดูครบแล้ว · แตะ คัดตาม หรือ เขียนเอง เพื่อฝึก';
+          }
+          frame();
+        }
+        play();
+      } catch {
+        view.textContent = 'กดดูอีกครั้งเพื่อโหลดเส้นขีด';
+      }
+    }
+    async function mountInlinePad() {
+      clearInlineTimer();
+      stage.dataset.padToken = String(Date.now() + Math.random());
+      const activeToken = stage.dataset.padToken;
+      padStatus.textContent = 'กำลังโหลดเส้นขีด…';
+      try {
+        const chars = await prepare(activeText);
+        if (!stage.isConnected || stage.dataset.padToken !== activeToken) return;
+        const style = c.points ? 'standard' : preferences().style;
+        const rounds = stagesFor(padMode === 'blind');
+        let roundIdx = 0;
+        let charIdx = 0;
+        const mountOne = () => {
+          clearInlineTimer();
+          if (!stage.isConnected || stage.dataset.padToken !== activeToken) return;
+          const holder = document.createElement('div');
+          holder.className = 'hf-inline-pad';
+          holder.dataset.grid = preferences().grid;
+          stage.replaceChildren(holder);
+          const h = chars[charIdx];
+          const curStage = rounds[roundIdx];
+          const ink = [];
+          const draw = surface(holder, h, curStage, ink, '#163352', 0.24, 0, style);
+          const roundTag =
+            rounds.length > 1
+              ? `รอบ ${roundIdx + 1}/${rounds.length} (${curStage >= 2 ? 'เขียนเอง' : 'คัดตาม'}) · `
+              : '';
+          const charTag = chars.length > 1 ? `ตัว ${charIdx + 1}/${chars.length} (${h}) · ` : '';
+          padStatus.textContent =
+            roundTag +
+            charTag +
+            (curStage === 0 ? 'ลากตามจุดสีเขียวได้เลย' : 'เขียนจากความจำได้เลย');
+          bind('pad-undo', () => {
+            clearInlineTimer();
+            ink.pop();
+            draw();
+          });
+          bind('pad-clear', () => {
+            clearInlineTimer();
+            ink.length = 0;
+            draw();
+          });
+          holder.onstrokeerror = null;
+          holder.addEventListener('stroke-start', clearInlineTimer);
+          holder.addEventListener('stroke-error', ({ detail }) => {
+            padStatus.textContent = `ขีดที่ ${detail.i + 1} · ${detail.why} · กดย้อนขีดเพื่อแก้`;
+          });
+          holder.addEventListener('stroke-end', ({ detail }) => {
+            clearInlineTimer();
+            if (detail.count === detail.expected) {
+              const issue = check(h, ink, style);
+              if (!issue) {
+                inlineTimer = setTimeout(() => {
+                  if (!holder.isConnected) return;
+                  recordWriting(chapter, idx, c, h, curStage < 2 ? 'trace' : 'write', true);
+                  holder.style.pointerEvents = 'none';
+                  holder.classList.add('is-ok');
+                  holder.innerHTML = svg(ink.map((p) => path(p, '#138562')).join(''));
+                  if (charIdx + 1 < chars.length) {
+                    padStatus.textContent = `✓ ผ่าน ${h} · ไปตัวถัดไป…`;
+                    charIdx++;
+                    inlineTimer = setTimeout(mountOne, 360);
+                    return;
+                  }
+                  if (roundIdx + 1 < rounds.length) {
+                    roundIdx++;
+                    charIdx = 0;
+                    padStatus.textContent = `✓ ผ่านรอบ ${roundIdx}/${rounds.length} · ต่อรอบถัดไป…`;
+                    inlineTimer = setTimeout(mountOne, 400);
+                    return;
+                  }
+                  mark(chapter, idx);
+                  if (idx + 1 < items.length) {
+                    padStatus.textContent = '✓ ผ่านแล้ว · กำลังไปคำถัดไป…';
+                    inlineTimer = setTimeout(() => {
+                      if (root.isConnected) study(chapter, idx + 1);
+                    }, 460);
+                  } else {
+                    padStatus.textContent = '✓ ผ่านครบทั้งบทแล้ว!';
+                    inlineTimer = setTimeout(() => {
+                      if (root.isConnected) render();
+                    }, 600);
+                  }
+                }, 160);
+              } else {
+                padStatus.textContent = `ขีดที่ ${issue.i + 1} · ${issue.why} · กดย้อนขีดหรือล้าง`;
+              }
+            } else if (detail.count > detail.expected) {
+              padStatus.textContent = `ขีดเกินจำนวน (${detail.count}/${detail.expected}) · กดย้อนขีดหรือล้าง`;
+            }
+          });
+        };
+        mountOne();
+      } catch {
+        padStatus.textContent = 'โหลดเส้นขีดไม่สำเร็จ ลองกดสลับโหมดอีกครั้ง';
+      }
+    }
+    function mountStage() {
+      if (padMode === 'demo') showDemo();
+      else mountInlinePad();
+    }
+    bind('animate', () => {
+      padMode = 'demo';
+      root
+        .querySelectorAll('[data-pad-mode]')
+        .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.padMode === 'demo')));
+      if (padTools) padTools.hidden = true;
+      showDemo();
+    });
+    mountStage();
+  }
+
+  function picker(list, name, reference = false, start = 0) {
+    const d = modal(root.parentElement);
+    d.classList.add('hf-dialog');
+    d.innerHTML = `<div class="hf-row"><h3>${name}</h3>${button('close', 'ปิด')}</div><input placeholder="ค้นหาตัวจีน พินอิน หรือคำไทย" aria-label="ค้นหาในรายการ">
+ <div class="hf-index"></div>${reference ? '<small>กดเพื่อฟังเสียง · รูปหลังลูกศรเป็นรูปประกอบหรือรูปย่อที่พบบ่อย</small> <a href="https://www.unicode.org/charts/PDF/U2F00.pdf" target="_blank">Unicode</a>' : ''}`;
+    on(d, 'close', () => d.close());
+    const input = d.querySelector('input'),
+      grid = d.querySelector('.hf-index');
+    function paint() {
+      const norm = (t) =>
+        t
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+      grid.innerHTML =
+        list
+          .map((c, i) =>
+            norm([c.hz, c.sound, c.py, c.th, c.variant, c.id].join(' ')).includes(
+              norm(input.value.trim()),
+            )
+              ? `<button type="button" data-i="${i}"><small>${reference ? c.id : get().done?.[chapter + '-' + (start + i)] ? '✓' : i + 1}</small><b>${title(c)}${c.variant ? ' → ' + c.variant : ''}</b><span>${c.py} · ${c.th}</span></button>`
+              : '',
+          )
+          .join('') || 'ไม่พบรายการ';
+      grid.querySelectorAll('button').forEach(
+        (b) =>
+          (b.onclick = () => {
+            const i = +b.dataset.i;
+            if (reference) {
+              core.speak(list[i].hz);
+              return;
+            }
+            d.close();
+            study(chapter, start + i);
+          }),
+      );
+    }
+    input.oninput = paint;
+    paint();
+  }
+  function quiz(test) {
+    const d = modal(root.parentElement),
+      pool = chapters[chapter][2];
+    const questions = test
+      ? shuffle(pool).slice(0, 5)
+      : [pool[idx], ...shuffle(pool.filter((c) => c !== pool[idx])).slice(0, 2)];
+    let n = 0,
+      hits = 0;
+    const missed = [];
+    function show() {
+      if (n === questions.length) {
+        const pct = Math.round((hits * 100) / questions.length);
+        if (test) put({ best: { ...get().best, [chapter]: Math.max(get().best?.[chapter] || 0, pct) } });
+        d.innerHTML = `<h2>ถูก ${hits} / ${n} · ${pct}%</h2><p>${missed.length ? 'ทวนอีกครั้ง · ' + missed.map((c) => title(c) + ' ' + c.th).join(' / ') : 'ครบทุกข้อแล้ว'}</p>${button('end', 'กลับบทเรียน')}${button('again', 'เล่นอีกครั้ง', true)}`;
+        on(d, 'end', () => {
+          d.close();
+          study(chapter, missed.length ? pool.indexOf(missed[0]) : idx);
+        });
+        on(d, 'again', () => {
+          d.close();
+          quiz(test);
+        });
+        render();
+        return;
+      }
+      const current = questions[n],
+        options = shuffle([current, ...shuffle(pool.filter((c) => c.th !== current.th)).slice(0, 3)]);
+      const reverse = !test || n % 2 === 1;
+      d.innerHTML = `<div class="hf-row"><b>${test ? 'สอบท้ายบท' : 'เกมจับคู่'} · ${n + 1}/${questions.length}</b>${button('exit', 'ออก')}</div><h2 class="hf-question">${reverse ? current.th : display(current)}</h2>
+ <div class="hf-options">${options.map((c, i) => button(i, reverse ? display(c) : c.th)).join('')}</div><p role="status"></p>`;
+      on(d, 'exit', () => d.close());
+      options.forEach((c, i) =>
+        on(d, i, () => {
+          d.querySelectorAll('.hf-options button').forEach((b, j) => {
+            b.disabled = true;
+            b.classList.toggle('correct', options[j] === current);
+          });
+          if (c === current) hits++;
+          else missed.push(current);
+          core.speak(title(current));
+          d.querySelector('p').innerHTML =
+            `${c === current ? '✓ ถูกต้อง' : 'เฉลย'} · ${title(current)} ${current.py} · ${current.th}<br>${button('continue', n + 1 === questions.length ? 'ดูผล' : 'ข้อต่อไป', true)}`;
+          on(d, 'continue', () => {
+            n++;
+            show();
+          });
+        }),
+      );
+    }
+    show();
+  }
+  function arrange(c) {
+    const d = modal(root.parentElement),
+      words = c.parts.split(' '),
+      order = shuffle(words);
+    if (order.join('') === c.hz) order.push(order.shift());
+    let chosen = [];
+    function paint() {
+      d.innerHTML = `<h3>เรียงคำ · ${c.th}</h3><h2>${chosen.map((i) => order[i]).join(' ') || '□'}</h2><div class="hf-row">${order.map((w, i) => (chosen.includes(i) ? '' : button(i, w))).join('')}</div><p role="status"></p>${button('clear', 'เริ่มใหม่')}${button('exit', 'กลับ')}`;
+      order.forEach((_, i) =>
+        on(d, i, () => {
+          chosen.push(i);
+          paint();
+        }),
+      );
+      on(d, 'clear', () => {
+        chosen = [];
+        paint();
+      });
+      on(d, 'exit', () => d.close());
+      if (chosen.length === words.length) {
+        const ok = chosen.map((i) => order[i]).join('') === c.hz;
+        d.querySelector('p').textContent = ok ? '✓ ถูกต้อง · ' + c.py : 'ลองเรียงใหม่อีกครั้ง';
+        if (ok) {
+          core.speak(c.hz);
+          mark(chapter, idx);
+          render();
+        }
+      }
+    }
+    paint();
+  }
+  render();
+}
