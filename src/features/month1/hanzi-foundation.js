@@ -673,7 +673,7 @@ export function foundation(core, root, save, go) {
           holder.onstrokeerror = null;
           holder.addEventListener('stroke-start', clearInlineTimer);
           holder.addEventListener('stroke-error', ({ detail }) => {
-            padStatus.textContent = `ขีดที่ ${detail.i + 1} · ${detail.why} · กดย้อนขีดเพื่อแก้`;
+            padStatus.textContent = `ขีดที่ ${detail.i + 1} · ${detail.why} · ลองลากขีดนี้ใหม่อีกครั้ง`;
           });
           holder.addEventListener('stroke-end', ({ detail }) => {
             clearInlineTimer();

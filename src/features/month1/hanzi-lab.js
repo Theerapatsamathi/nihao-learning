@@ -99,10 +99,20 @@ function surface(el, h, stage, ink, color, faded, ghost = 0, style = 'standard')
             );
           })
           .join('') +
-        (stage === 0 ? guide(refs, Math.max(0, ink.length - (active === null ? 0 : 1))) : ''),
+        (stage === 0 ? guide(refs, Math.max(0, ink.length - (active !== null || pendingBad ? 1 : 0))) : ''),
     );
   };
   let active = null;
+  let retryTimer = null;
+  let pendingBad = null;
+  const clearRetry = () => {
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    if (pendingBad && ink.at(-1) === pendingBad) ink.pop();
+    pendingBad = null;
+  };
   const point = (e) => {
     const r = el.getBoundingClientRect();
     return [((e.clientX - r.left) * 1024) / r.width, ((e.clientY - r.top) * 1024) / r.height];
@@ -110,6 +120,7 @@ function surface(el, h, stage, ink, color, faded, ghost = 0, style = 'standard')
   el.onpointerdown = (e) => {
     if (active !== null || e.button !== 0) return;
     e.preventDefault();
+    clearRetry();
     active = e.pointerId;
     el.setPointerCapture(active);
     ink.push([point(e)]);
@@ -124,19 +135,39 @@ function surface(el, h, stage, ink, color, faded, ghost = 0, style = 'standard')
   };
   el.onpointerup = (e) => {
     if (active === e.pointerId) {
-      ink.at(-1).push(point(e));
-      ends.set(ink.at(-1), performance.now());
+      const current = ink.at(-1);
+      current.push(point(e));
+      ends.set(current, performance.now());
+      let rejected = false;
       if (stage === 0) {
-        const error = judge(ink.at(-1), ink.length - 1);
+        const error = judge(current, ink.length - 1);
         const bad = Boolean(error);
-        feedback.set(ink.at(-1), bad ? '#d43246' : '#138562');
-        if (bad) el.dispatchEvent(new CustomEvent('stroke-error', { detail: error }));
+        feedback.set(current, bad ? '#d43246' : '#138562');
+        if (bad) {
+          rejected = true;
+          pendingBad = current;
+          el.dispatchEvent(new CustomEvent('stroke-error', { detail: error }));
+          retryTimer = setTimeout(() => {
+            retryTimer = null;
+            if (!el.isConnected || el.style.pointerEvents === 'none') {
+              pendingBad = null;
+              return;
+            }
+            if (pendingBad && ink.at(-1) === pendingBad) {
+              ink.pop();
+              pendingBad = null;
+              draw();
+            }
+          }, 360);
+        }
       }
       active = null;
       draw();
-      el.dispatchEvent(
-        new CustomEvent('stroke-end', { detail: { count: ink.length, expected: refs.length } }),
-      );
+      if (!rejected) {
+        el.dispatchEvent(
+          new CustomEvent('stroke-end', { detail: { count: ink.length, expected: refs.length } }),
+        );
+      }
       if (ghost === 1) {
         const end = performance.now() + 3100;
         function fade() {
@@ -317,7 +348,7 @@ export function exercise(
     pad.dataset.grid = activeGrid;
     d.querySelector('.hlab-answer').dataset.grid = activeGrid;
     pad.addEventListener('stroke-error', ({ detail }) => {
-      msg.textContent = 'ขีดที่ ' + (detail.i + 1) + ' · ' + detail.why + ' · กดย้อนขีดเพื่อลองใหม่';
+      msg.textContent = 'ขีดที่ ' + (detail.i + 1) + ' · ' + detail.why + ' · ลองลากขีดนี้ใหม่อีกครั้ง';
     });
     pad.addEventListener('stroke-start', clearAuto);
     pad.addEventListener('stroke-end', ({ detail }) => {
