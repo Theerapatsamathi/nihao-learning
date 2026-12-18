@@ -6,13 +6,13 @@ tags:
   - auto-generated
 category: Management
 status: active
-updated: 2026-12-04
+updated: 2026-12-18
 ---
 
 # 🕒 Recent Activity & Changelog
 
 > กลับไปหน้าหลัก: [[🏠 Nihao Learning MOC]] | Handoff: [[🤝 Agent Handoff Protocol]]
-> อัปเดตอัตโนมัติโดย `node tools/sync-obsidian.mjs` ล่าสุดเมื่อ: **2026-12-04 02:31:12 UTC**
+> อัปเดตอัตโนมัติโดย `node tools/sync-obsidian.mjs` ล่าสุดเมื่อ: **2026-12-18 04:04:24 UTC**
 
 ---
 
@@ -20,6 +20,7 @@ updated: 2026-12-04
 
 | Commit | วันที่ | รายละเอียด |
 | --- | --- | --- |
+| `78e8c54` | 2026-12-18 | feat: deploy Hanzi Master, Windward Adventure (Phases 1-4.1), and online authority |
 | `01b308a` | 2026-12-03 | build: record production bundle configuration |
 | `56bac79` | 2026-12-03 | docs: record learning roadmap and agent handoff |
 | `7f4516a` | 2026-12-03 | feat: checkpoint multilingual learning platform and validation |
@@ -34,7 +35,6 @@ updated: 2026-12-04
 | `be9b0f0` | 2026-11-27 | fix(lofi): center study card properly + upgrade scenes to Makoto Shinkai cinematic art + add Scenic Break, Pomodoro & Imagen 3 scene generator |
 | `584b94e` | 2026-11-27 | feat(lofi): add Zen Lofi Focus Mode with 4 anime Chinese scenes, 4 floating effects & 4 ambient sound mixers |
 | `2210fc9` | 2026-11-27 | fix(vibe): preserve light/dark text contrast in World Themes + add Default Original reset option |
-| `9bcbe9f` | 2026-11-27 | fix(vibe): make 4 Chinese World Themes & floating ambient sparks dramatically visible across full app |
 
 ---
 

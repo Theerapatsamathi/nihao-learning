@@ -6,13 +6,13 @@ tags:
   - inventory
 category: Home
 status: active
-updated: 2026-12-04
+updated: 2026-12-18
 ---
 
 # 📊 Codebase Metrics & Inventory
 
 > กลับไปหน้าหลัก: [[🏠 Nihao Learning MOC]]
-> อัปเดตอัตโนมัติโดย `npm run docs:sync` (`tools/sync-obsidian.mjs`) ล่าสุดเมื่อ: **2026-12-04 02:31:12 UTC**
+> อัปเดตอัตโนมัติโดย `npm run docs:sync` (`tools/sync-obsidian.mjs`) ล่าสุดเมื่อ: **2026-12-18 04:04:24 UTC**
 
 ---
 
@@ -20,9 +20,9 @@ updated: 2026-12-04
 
 | หมวดหมู่ | จำนวน |
 | --- | ---: |
-| ไฟล์ซอร์สโค้ดทั้งหมด (`src/`) | **187** |
-| ชุดทดสอบอัตโนมัติ (`tests/*.test.mjs`) | **40** |
-| GCP Cloud Run API Routes (`/api/*`) | **37** |
+| ไฟล์ซอร์สโค้ดทั้งหมด (`src/`) | **197** |
+| ชุดทดสอบอัตโนมัติ (`tests/*.test.mjs`) | **44** |
+| GCP Cloud Run API Routes (`/api/*`) | **38** |
 | Netlify Functions (`netlify/functions/*.mjs`) | **11** |
 | Postgres Migrations (`*.sql`) | **5** |
 | เอกสารและ Canvas ใน Obsidian Vault | **30** |
@@ -33,7 +33,7 @@ updated: 2026-12-04
 
 | Feature Domain | จำนวนไฟล์ |
 | --- | ---: |
-| `src/features/month1/` | 56 |
+| `src/features/month1/` | 66 |
 | `src/features/platform/` | 28 |
 | `src/features/games-reading/` | 17 |
 | `src/features/speak-studio/` | 10 |
