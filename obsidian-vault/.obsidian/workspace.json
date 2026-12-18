@@ -1,0 +1,206 @@
+{
+  "main": {
+    "id": "4703dbf2707f24d6",
+    "type": "split",
+    "children": [
+      {
+        "id": "be17d57b698ae4a6",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "db5bdd7e3cf4d806",
+            "type": "leaf",
+            "state": {
+              "type": "graph",
+              "state": {},
+              "icon": "lucide-git-fork",
+              "title": "Graph view"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "vertical"
+  },
+  "left": {
+    "id": "200a85fab1f1477e",
+    "type": "split",
+    "children": [
+      {
+        "id": "9876db445d756620",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "beba98389690f4cb",
+            "type": "leaf",
+            "state": {
+              "type": "file-explorer",
+              "state": {
+                "sortOrder": "alphabetical",
+                "autoReveal": false
+              },
+              "icon": "lucide-folder-closed",
+              "title": "Files"
+            }
+          },
+          {
+            "id": "c41bdbf8ad322743",
+            "type": "leaf",
+            "state": {
+              "type": "search",
+              "state": {
+                "query": "",
+                "matchingCase": false,
+                "explainSearch": false,
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical"
+              },
+              "icon": "lucide-search",
+              "title": "Search"
+            }
+          },
+          {
+            "id": "aec92d38c5b545f7",
+            "type": "leaf",
+            "state": {
+              "type": "bookmarks",
+              "state": {},
+              "icon": "lucide-bookmark",
+              "title": "Bookmarks"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300
+  },
+  "right": {
+    "id": "7fe7ba47e06ecb2d",
+    "type": "split",
+    "children": [
+      {
+        "id": "97c645161e29ece3",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "69afdf02042cc80f",
+            "type": "leaf",
+            "state": {
+              "type": "backlink",
+              "state": {
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical",
+                "showSearch": false,
+                "searchQuery": "",
+                "backlinkCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-coming-in",
+              "title": "Backlinks"
+            }
+          },
+          {
+            "id": "4b473283f14e2ae1",
+            "type": "leaf",
+            "state": {
+              "type": "outgoing-link",
+              "state": {
+                "linksCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-going-out",
+              "title": "Outgoing links"
+            }
+          },
+          {
+            "id": "31f4690a657ec6f2",
+            "type": "leaf",
+            "state": {
+              "type": "tag",
+              "state": {
+                "sortOrder": "frequency",
+                "useHierarchy": true,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-tags",
+              "title": "Tags"
+            }
+          },
+          {
+            "id": "98a0e072ec3c2ecf",
+            "type": "leaf",
+            "state": {
+              "type": "all-properties",
+              "state": {
+                "sortOrder": "frequency",
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-archive",
+              "title": "All properties"
+            }
+          },
+          {
+            "id": "743cabb413f0089c",
+            "type": "leaf",
+            "state": {
+              "type": "outline",
+              "state": {
+                "followCursor": false,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-list",
+              "title": "Outline"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300,
+    "collapsed": true
+  },
+  "left-ribbon": {
+    "hiddenItems": {
+      "switcher:Open quick switcher": false,
+      "graph:Open graph view": false,
+      "canvas:Create new canvas": false,
+      "daily-notes:Open today's daily note": false,
+      "templates:Insert template": false,
+      "command-palette:Open command palette": false,
+      "bases:Create new base": false
+    }
+  },
+  "active": "db5bdd7e3cf4d806",
+  "lastOpenFiles": [
+    "03-Infrastructure/🔐 Security, Auth & Env Vars.md",
+    "03-Infrastructure/☁️ Backend & Cloud Stack.md",
+    "04-Management/🕒 Recent Activity & Changelog.md",
+    "03-Infrastructure/🚨 Runbook & Troubleshooting.md",
+    "01-Architecture/📡 coreBus Events & State Flow.md",
+    "00-Home/📊 Codebase Metrics.md",
+    "02-Features/🧭 Windward RPG Map.canvas",
+    "04-Management/ADR/ADR-003 Dual Backend GCP and Netlify.md",
+    "04-Management/ADR/ADR-002 Upgrade SRS to FSRS.md",
+    "04-Management/ADR/ADR-001 Vanilla ESM and Feature Event Bus.md",
+    "04-Management/ADR",
+    "99-Templates/Dev Session Log.md",
+    "99-Templates/Bug & QA Log.md",
+    "99-Templates/ADR.md",
+    "99-Templates/Feature Spec.md",
+    "99-Templates",
+    "01-Architecture/🗄️ Data & Storage Schema.md",
+    "00-Home/🗺️ System Architecture.canvas",
+    "03-Infrastructure/🔌 API Endpoints Reference.md",
+    "04-Management/🤝 Agent Handoff Protocol.md",
+    "04-Management/🗺️ Product Roadmap.md",
+    "04-Management",
+    "03-Infrastructure/🧪 Testing, QA & Tools.md",
+    "03-Infrastructure"
+  ]
+}

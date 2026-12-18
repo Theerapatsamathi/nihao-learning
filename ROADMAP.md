@@ -75,3 +75,13 @@
 - [x] **4.1 หลักสูตร HSK 4 + Dual-Subtitle Media Player (A–B Loop + Cloze):** เรียนจากคลิปและซับ 2 ภาษาไหลตามเสียง วางไฟล์ `.SRT` เองได้ (`src/features/games-reading/dual-sub-player.js`)
 - [x] **4.2 ศูนย์สอบจำลอง HSK 1–4, JLPT N5–N4, IELTS/TOEIC & สอบพูด HSKK เต็มรูปแบบ:** ครบทั้งฟัง อ่าน และ **พาร์ทเขียนเรียงประโยค / แต่งประโยคจากรูปภาพ (书写)** ตรวจให้คะแนนด้วย Vertex AI + Offline Rubric (`src/modules/hsk-exam-hub.js`)
 - [x] **4.3 อัปเกรดระบบทบทวนเป็น FSRS + โหมดทวนก่อนนอน 3 นาที + Unified Today Hub:** คำนวณความจำแม่นยำขึ้น ลดจำนวนการ์ดทบทวนต่อวันลง ~25% (`src/modules/srs-sm2.js`, `src/features/month1/today-dashboard.js`) พร้อมยืนยันตัวตน Firebase ID Token และเก็บโควตาบน Firestore (`gcp/server.mjs`)
+
+## แผนระยะยาวเกมผจญภัยเรียนภาษา
+
+บันทึกแนวคิดวันที่ 3 ธันวาคม 2026 สำหรับอ้างอิงในอนาคต: [สรุปฟีเจอร์และลำดับการพัฒนา](docs/game-vision/README.md) และ [ต้นฉบับ MASTER GAME DEVELOPMENT PROMPT ครบ 50 หัวข้อ](docs/game-vision/MASTER_GAME_DEVELOPMENT_PROMPT_2026-12-03.md) เป็นแผนเสนอ ยังไม่ใช่ขอบเขตที่เริ่มพัฒนาทั้งหมดหรือสถานะฟีเจอร์ที่เสร็จแล้ว
+
+4 ธันวาคม 2026: พัฒนา [Windward Phase 2 — Core RPG & Learning](docs/game-vision/PHASE2_CORE_RPG_IMPLEMENTATION.md) บนเกมอังกฤษเดิมแล้ว: Adaptive/SRS, Nemesis ตามจุดอ่อน, Skill Tree, เควสต์และบอสบทใหม่, ห้องสมุดลับ, คำใหม่ 24 คำ, เสริมพลังอุปกรณ์ และ Dashboard ภาษา ตรวจ UI ในเครื่องแล้ว ยังไม่ถือเป็นการ deploy หรือเสร็จสิ้น Master Plan ทุกระยะ
+
+4 ธันวาคม 2026: พัฒนา [Windward Phase 3 — World Expansion](docs/game-vision/PHASE3_WORLD_EXPANSION_IMPLEMENTATION.md): พื้นที่เขตอนุรักษ์ ผูกมิตรและวิวัฒนาการมอน NPC/ความสัมพันธ์และสนทนา Gemini เควสต์ส่วนตัว เหตุการณ์ คราฟต์และปลูกสมุนไพร ตรวจการเล่นในเครื่องและ backend AI จริงแล้ว ยังไม่ได้ deploy frontend และยังไม่เริ่ม Social/Online RPG
+
+4 ธันวาคม 2026 รอบเผยแพร่: ปล่อย Phase 2–3 ขึ้น Firebase แล้ว และปล่อย [Phase 4.1 — Online Foundation](docs/game-vision/PHASE4_1_ONLINE_FOUNDATION.md) ตัวละครออนไลน์แยกจากเซฟฝึกเดิม เซิร์ฟเวอร์ตรวจเงิน ของ ผลต่อสู้ และราคาคราฟต์/เสริมพลัง บันทึก Firestore แบบ compare-and-set ป้องกันรับซ้ำ และแก้ cloud save ให้ยืนยันเฉพาะการเขียนจริง ผ่านการตรวจ Firebase Auth/Firestore จริง 12 รายการ เมืองออนไลน์ เพื่อน Party และ Co-op เป็นงานถัดไป

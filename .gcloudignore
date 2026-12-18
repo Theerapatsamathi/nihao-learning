@@ -1,0 +1,14 @@
+.gcloudignore
+.git/
+node_modules/
+dist/
+.env
+.env.*
+.firebase/
+.netlify/
+.agent-handoff/
+obsidian-vault/
+docs/
+tests/
+tools/
+*.log

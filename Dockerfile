@@ -16,5 +16,7 @@ COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/gcp ./gcp
 COPY --from=builder /app/src/core ./src/core
 COPY --from=builder /app/src/languages ./src/languages
+COPY --from=builder /app/src/features/month1 ./src/features/month1
+COPY --from=builder /app/src/modules ./src/modules
 EXPOSE 8080
 CMD ["node", "gcp/server.mjs"]

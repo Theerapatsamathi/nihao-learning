@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Windward Phase 3 · Local QA</title>
+<body style="margin:0"><main id="game"></main>
+<script type="module">
+import {openWindwardAdventure} from '../src/features/month1/windward-adventure.js';
+const scenario=new URLSearchParams(location.search).get('scenario')||'journey';
+const key=`windward-phase3-qa-v1:${scenario}`;
+// This isolated QA save includes starting materials. The zero-resource path
+// and all gathering recipes are verified by windward-expansion.test.mjs.
+const seed={region:'lake',x:0,z:-1,mailQuest:{stage:5,completedAt:1,companion:'lumi'},regionCleared:{forest:true,market:true},phase2:{accepted:true,completed:true},
+  collection:Object.fromEntries(['hello','help','water'].map(word=>[`en:windward:${word}`,{seen:true,meaning:1,recall:1,attempts:[]} ])),
+  phase3:{resources:{wood:5,fiber:4,herb:7,crystal:4}},coins:100,rpg:{xp:180,materials:5,owned:['traveller-stick','echo-blade','root-charm','lantern-blade'],equipped:{weapon:'lantern-blade',charm:'root-charm'},chapter:{accepted:true,completed:true,scouts:['rpg-scout-a','rpg-scout-b']}}};
+if(scenario==='install')seed.phase3={accepted:true,crafted:{canoe:1},resources:{wood:2,fiber:0,herb:0,crystal:2}};
+const data={windward:JSON.parse(localStorage.getItem(key)||'null')||seed,month1:{},'english-vocab':{}};
+const core={activeCourse:'en',getExt:name=>data[name]||{},getActiveCourseData:()=>({}),setExt(name,value){data[name]={...data[name],...value};if(name==='windward')localStorage.setItem(key,JSON.stringify(value));},addXp(){},speak(text){const body=document.querySelector('[data-panel-body]');if(body){const output=document.createElement('p');output.textContent='เสียงจำลองสำหรับ QA: '+text;body.append(output);}},stopSpeech(){}};
+openWindwardAdventure(core,document.querySelector('#game'),()=>{document.querySelector('#game').textContent='จบ QA แล้ว';});
+</script></body></html>

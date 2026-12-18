@@ -1,0 +1,414 @@
+@font-face {
+  font-family: 'Windward Anuphan'; font-style: normal; font-weight: 100 700; font-display: swap;
+  src: url('/fonts/windward/Anuphan-Variable.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Windward Mali'; font-style: normal; font-weight: 600; font-display: swap;
+  src: url('/fonts/windward/Mali-SemiBold.ttf') format('truetype');
+}
+.windward-game {
+  --ww-ink: #40594c;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid #d5ddca;
+  border-radius: 24px;
+  color: var(--ww-ink);
+  background: #faf8ef;
+  box-shadow: 0 18px 55px #344c3914;
+  isolation: isolate;
+  font-family: 'Windward Anuphan', 'Noto Sans Thai', sans-serif;
+  font-weight: 400;
+  font-size: 15px;
+  line-height: 1.65;
+}
+.windward-game header, .windward-hud {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 16px 22px;
+}
+.windward-game header { background: linear-gradient(120deg, #fffdf5, #edf1e4); }
+.windward-game header small, .windward-quest small {
+  display: block; color: #7a886f; font-size: 11px; font-weight: 500; letter-spacing: .04em;
+}
+.windward-game h2, .windward-game h3 { margin: 3px 0; color: inherit; font-family: 'Windward Mali', sans-serif; font-weight: 600; line-height: 1.6; }
+.windward-game h2 { font-size: clamp(24px, 3vw, 30px); }
+.windward-game p { margin: 5px 0 0; font-size: 14px; line-height: 1.8; }
+.windward-game header p { color: #7e8b79; }
+.windward-toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.windward-viewport { position: relative; background: #a7bf91; }
+.windward-game canvas {
+  width: 100%; height: clamp(420px, 52vw, 600px); display: block;
+  image-rendering: auto;
+  cursor: crosshair; touch-action: pan-y;
+}
+.windward-map-caption {
+  position: absolute; top: 18px; left: 20px;
+  display: flex; flex-direction: column; gap: 3px;
+  padding: 10px 15px; border: 1px solid #ffffff70; border-radius: 14px;
+  background: #faf8eddc; color: #536b55; pointer-events: none;
+  box-shadow: 0 4px 14px #4059430c;
+}
+.windward-map-caption span:first-child { font-family: 'Windward Mali', sans-serif; font-size: 14px; font-weight: 600; }
+.windward-map-caption span:last-child { font-size: 11px; color: #7a8c72; }
+.windward-game [hidden] { display: none; }
+.windward-game button {
+  min-height: 44px; padding: 9px 14px; border: 1px solid #d4dcc9; border-radius: 12px;
+  color: #53674f; font: inherit; font-size: 14px; font-weight: 500;
+  background: #fffdf6; box-shadow: 0 2px 0 #5266450a; cursor: pointer; touch-action: manipulation;
+  transition: background 140ms ease, box-shadow 140ms ease;
+}
+.windward-game button:hover { background: #edf2e3; }
+.windward-game button:active { background: #e2eacd; box-shadow: none; }
+.windward-game button:focus-visible { outline: 3px solid #ad8550; outline-offset: 3px; }
+.windward-game button:disabled { opacity: .5; cursor: default; }
+.windward-game button[aria-pressed="true"] { background: #e6ecd8; border-color: #a7b88f; }
+.windward-toolbar { max-width: 310px; }
+.windward-toolbar button { font-size: 12px; padding: 6px 10px; min-height: 38px; }
+.windward-quest { flex: 1; min-width: 200px; }
+.windward-quest strong { display: block; margin-top: 5px; font-size: 16px; font-weight: 600; }
+.windward-quest p { color: #7c8976; max-width: 490px; }
+.windward-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.windward-controls [data-interact] { background: #617c5a; color: #fffdf1; border-color: #617c5a; min-width: 145px; }
+.windward-controls [data-interact]:hover { background: #526e4c; }
+.windward-dpad { display: grid; grid-template-columns: repeat(3, 44px); gap: 4px; }
+.windward-dpad button { touch-action: none; user-select: none; padding: 0; font-size: 20px; }
+.windward-dpad button:first-child { grid-column: 2; }
+.windward-dpad button:nth-child(2) { grid-column: 1; }
+.windward-bag {
+  padding: 9px 13px; border: 1px solid #e3d9be; border-radius: 12px;
+  background: #f5eedc; color: #8b7752; font-size: 12px; white-space: nowrap;
+}
+.windward-battle {
+  position: absolute; z-index: 2; inset: auto 20px 20px; padding: 22px;
+  border: 1px solid #e0d4b4; border-radius: 20px; background: #fffaf0;
+  box-shadow: 0 12px 48px #2b443b30;
+}
+.windward-battle h3 { font-size: 22px; }
+.windward-battle p { margin: 8px 0 12px; }
+.windward-battle button { margin: 4px; }
+.windward-room {
+  min-height: 360px; display: grid; place-content: center; justify-items: center; gap: 16px;
+  padding: 24px; color: #fff8eb;
+  background: linear-gradient(90deg, #2d2015cc, #2d201580), url('/lofi/chengdu-loft.jpg') center / cover, #2d2015;
+}
+.windward-camera {
+  position: absolute; bottom: 12px; right: 12px; display: flex; gap: 3px;
+  padding: 4px; border-radius: 14px; background: #fffaf0ec; box-shadow: 0 4px 20px #354b331a;
+}
+.windward-camera button { min-height: 36px; padding: 5px 10px; font-size: 12px; border: 0; background: transparent; box-shadow: none; }
+.windward-camera button[aria-pressed='true'] { background: #657e5d; color: #fffaf0; }
+.windward-word-note {
+  position: absolute; bottom: 64px; left: 14px; max-width: min(310px, calc(100% - 28px));
+  padding: 16px 42px 16px 18px; border: 1px solid #eee2bd; border-radius: 18px;
+  color: #627252; background: #fffcf0f5; box-shadow: 0 8px 25px #40583d1f;
+}
+.windward-word-note small { display: block; font-size: 11px; color: #9b966f; }
+.windward-word-note strong { display: block; font-family: 'Windward Mali', sans-serif; font-size: 26px; font-weight: 600; color: #6e825d; }
+.windward-word-note span { font-size: 14px; }
+.windward-word-note p { font-size: 12px; }
+.windward-word-note [data-dismiss-word] { position: absolute; right: 4px; top: 4px; padding: 0; min-width: 36px; min-height: 36px; border: 0; background: transparent; box-shadow: none; }
+.windward-journal {
+  width: min(560px, calc(100vw - 32px)); max-height: 80dvh; box-sizing: border-box;
+  padding: 24px; border: 1px solid #dcd5bb; border-radius: 24px; color: #52644c; background: #fcf8ec;
+  font-family: 'Windward Anuphan', sans-serif; box-shadow: 0 22px 80px #253d3345;
+}
+.windward-journal::backdrop { background: #253b3866; }
+.windward-journal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.windward-journal-head small { letter-spacing: .16em; color: #a19875; font-size: 10px; }
+.windward-journal-head h3 { font-size: 23px; }
+.windward-journal > p { color: #8c927b; margin-bottom: 18px; }
+.windward-journal-card {
+  display: flex; align-items: flex-start; gap: 14px; margin-top: 12px; padding: 16px;
+  border: 1px dashed #dbdbc6; border-radius: 16px; background: #f4f2e7;
+}
+.windward-journal-card.is-found { border-style: solid; background: #fffdf4; }
+.windward-journal-card > div { flex: 1; }
+.windward-journal-seal { font-size: 24px; color: #c6b57e; }
+.windward-journal-card small { font-size: 11px; color: #91997d; }
+.windward-journal-card h4 { margin: 3px 0; font-size: 17px; font-weight: 500; }
+.windward-journal-card.is-found h4 { font-family: 'Windward Mali', sans-serif; font-size: 23px; }
+.windward-journal-card p { font-size: 13px; color: #859075; }
+.windward-journal-card button { min-width: 44px; }
+@media (max-width: 600px) {
+  .windward-game { border-radius: 18px; }
+  .windward-game header, .windward-hud { padding: 16px; gap: 12px; }
+  .windward-game header > div:first-child { width: 100%; }
+  .windward-toolbar { margin-left: 0; max-width: none; }
+  .windward-game header > [data-leave] { margin-left: auto; }
+  .windward-bag { order: 3; }
+  .windward-controls { width: 100%; justify-content: space-between; gap: 12px; }
+  .windward-map-caption { left: 12px; top: 12px; }
+  .windward-battle { inset: auto 10px 10px; padding: 16px; }
+  .windward-map-caption { padding: 8px 10px; max-width: calc(100% - 130px); }
+  .windward-map-caption span:first-child { font-size: 12px; }
+  .windward-map-caption span:last-child { font-size: 10px; }
+  .windward-journal { padding: 18px; }
+}
+@media (prefers-reduced-motion: reduce) { .windward-game button { transition: none; } }
+
+/* Campaign UI: game panels share the same locally bundled Thai typography. */
+.ww-campaign { font-size: 16px; }
+.ww-campaign .windward-toolbar { max-width: 460px; }
+.ww-campaign .windward-toolbar button { font-size: 14px; min-height: 44px; }
+.ww-campaign p { font-size: 16px; }
+.ww-campaign small { font-size: 12px; }
+.ww-campaign button { font-size: 14px; }
+.ww-campaign h4 { font-family: 'Windward Mali', sans-serif; font-size: 21px; font-weight: 600; margin: 8px 0; line-height: 1.7; }
+.ww-campaign .windward-quest p { font-size: 14px; }
+.ww-campaign .windward-game { border-radius: inherit; }
+.ww-modebar { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 12px 20px; border-top: 1px solid #e4e7d8; }
+.ww-modebar label { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.ww-modebar p { flex: 1; min-width: 180px; font-size: 14px; color: #748568; margin: 0; }
+.ww-campaign select, .ww-campaign input { font: inherit; color: #4e644b; padding: 10px 12px; min-height: 44px; box-sizing: border-box; background: #fffdf6; border: 1px solid #cfd8c3; border-radius: 10px; max-width: 100%; }
+.ww-campaign select { padding-right: 24px; }
+.ww-campaign input:focus-visible, .ww-campaign select:focus-visible { outline: 3px solid #b6c89c; outline-offset: 2px; }
+.ww-quest-strip { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 20px; background: #e9efdf; }
+.ww-quest-strip > span { flex: 1; min-width: 200px; font-size: 14px; }
+.ww-quest-strip button { background: #fffdf4; }
+.ww-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 20px 20px; border-top: 1px solid #e3e8d8; }
+.ww-settings > span { font-size: 12px; color: #7b896e; }
+.ww-settings > button { min-height: 44px; }
+.ww-world-feedback { position: absolute; left: 50%; top: 20%; pointer-events: none; }
+.ww-panel { width: min(760px, calc(100vw - 28px)); max-height: 88dvh; padding: 0 24px 24px; overscroll-behavior: contain; }
+.ww-panel .windward-journal-head { position: sticky; top: 0; z-index: 2; padding: 18px 0 12px; background: #fcf8ec; border-bottom: 1px solid #e4e2d1; margin-bottom: 16px; }
+.ww-panel .windward-journal-head h3 { font-size: clamp(20px, 4vw, 26px); }
+.ww-panel [data-close-panel] { flex-shrink: 0; min-width: 44px; }
+.ww-panel [data-panel-body] > button { margin: 8px 6px 0 0; }
+.ww-world-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.ww-region-card { padding: 18px; background: linear-gradient(160deg, #fffdf4, #edf0e1); border: 1px solid #d8ddc9; border-top: 5px solid var(--region-color); border-radius: 16px; display: flex; flex-direction: column; gap: 6px; }
+.ww-region-card p { font-size: 14px; color: #7c876e; }
+.ww-region-card span { font-size: 14px; }
+.ww-region-card button { margin-top: auto; }
+.ww-region-card.is-locked { background: #efeee5; }
+.ww-region-card strong { color: #73895d; font-size: 14px; }
+.ww-tab-row { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0; }
+.ww-task { padding: 16px; border: 1px solid #dcdcc8; border-radius: 15px; background: #fffdf4; display: flex; align-items: flex-start; gap: 12px; margin: 10px 0; }
+.ww-task > div { flex: 1; min-width: 0; }
+.ww-task p { color: #78856c; font-size: 14px; }
+.ww-monster-icon { font-size: 34px; flex-shrink: 0; }
+.ww-search-label { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; font-size: 14px; }
+.ww-word-list .windward-journal-card p { font-size: 15px; }
+.ww-word-list .windward-journal-card h4 { overflow-wrap: anywhere; }
+.ww-skill-row { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0; }
+.ww-skill-row span { color: #949984; background: #f0f0e5; padding: 4px 7px; border-radius: 6px; font-size: 12px; }
+.ww-skill-row .is-earned { color: #4d724a; background: #e3edd8; }
+.ww-companion { text-align: center; padding: 24px 12px; }
+.ww-companion > span { display: block; font-size: 80px; }
+.ww-companion progress { width: min(300px, 100%); }
+.ww-room-scene { padding: 30px 16px; min-height: 240px; color: #fff4dc; text-align: center; border-radius: 16px; background: linear-gradient(#30282066,#352d2499), url('/lofi/chengdu-loft.jpg') center / cover, #6e6959; }
+.ww-room-items { min-height: 130px; display: flex; justify-content: center; flex-wrap: wrap; align-items: flex-end; gap: 20px; }
+.ww-room-items > span { font-size: 48px; filter: drop-shadow(0 5px 5px #201c2370); }
+.ww-study-card { background: #edf2df; border: 1px solid #d4debf; border-radius: 16px; padding: 22px; margin: 16px 0; }
+.ww-study-card h4 { font-size: 30px; color: #587951; overflow-wrap: anywhere; }
+.ww-study-card button { margin: 10px 8px 0 0; }
+.ww-battle-scene { display: flex; align-items: center; gap: 20px; padding: 20px; background: radial-gradient(ellipse at 20% 80%,#d0dfbc,#edf0e0); border-radius: 20px; }
+.ww-battle-scene > div { flex: 1; }
+.ww-battle-scene p { font-size: 14px; }
+.ww-battle-monster { font-size: 64px; line-height: 1.5; display: inline-block; animation: ww-monster-breathe 2s ease-in-out infinite; }
+.ww-monster-art { display: block; width: 100%; height: auto; }
+.ww-battle-monster { width: 112px; flex-shrink: 0; }
+.ww-monster-icon:has(.ww-monster-art) { width: 64px; }
+.ww-battle-scene progress { display: block; width: 100%; height: 12px; accent-color: #7d9b6c; }
+.ww-battle-scene.is-hit { background: #dceac9; }
+.ww-battle-scene.is-hit .ww-battle-monster { animation: ww-monster-hit 450ms ease-out; }
+.ww-challenge { padding: 20px 0; }
+.ww-challenge > strong { display: block; font-size: 18px; font-weight: 500; }
+.ww-challenge .ww-target { font-family: 'Windward Mali', sans-serif; font-size: clamp(24px, 4vw, 32px); color: #5a794f; margin: 14px 0; }
+.ww-hidden-answer { color: #8c927a; font-size: 14px !important; }
+.ww-choice-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
+.ww-choice-grid button { min-height: 64px; text-align: left; padding: 14px; line-height: 1.7; overflow-wrap: anywhere; }
+.ww-speaking-controls { border-top: 1px solid #dce0d0; padding: 16px 0; }
+.ww-speaking-controls .ww-mic-button { background: #69885d; color: #fffdf0; padding: 14px 20px; font-size: 17px; min-height: 56px; }
+.ww-speaking-controls [data-mic-status] { padding: 10px 0; font-size: 14px; color: #7d8a6f; }
+.ww-speaking-controls form { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; border-top: 1px dashed #d7ddc8; padding-top: 14px; margin-top: 14px; }
+.ww-speaking-controls form label { flex: 1; min-width: 190px; font-size: 14px; }
+.ww-speaking-controls input[name='answer'] { display: block; width: 100%; margin-top: 5px; }
+.ww-coach-option { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.ww-coach-option input { min-height: 24px; width: 20px; }
+.ww-answer-feedback { border: 1px solid #e3d6b8; border-radius: 16px; background: #fcf2df; padding: 18px; margin: 12px 0; }
+.ww-answer-feedback.is-correct { background: #e8f0de; border-color: #ccddba; }
+.ww-answer-feedback p { font-size: 14px; }
+.ww-answer-feedback button { margin-top: 14px; }
+.ww-victory { text-align: center; padding: 25px 12px; }
+.ww-victory > span { font-size: 70px; color: #c1a56d; }
+.ww-victory button { margin: 12px 5px; }
+.ww-campaign.is-expanded { position: fixed; inset: 0; z-index: 2147483000; border-radius: 0; overflow-y: auto; height: 100dvh; }
+.ww-campaign.is-expanded canvas { height: min(64dvh, 780px); }
+.ww-campaign { overflow-anchor: none; }
+.ww-campaign .windward-viewport { overflow: hidden; }
+.ww-campaign.is-expanded { display: flex; flex-direction: column; overflow: hidden; }
+.ww-campaign.is-expanded > header, .ww-campaign.is-expanded > .ww-modebar { flex: 0 0 auto; }
+.ww-campaign.is-expanded > .windward-viewport { flex: 1; min-height: 0; }
+.ww-campaign.is-expanded canvas { height: 100%; }
+.ww-campaign.ww-immersive { inset: 0; margin: 0; padding: 0; border: 0; width: 100vw; max-width: none; max-height: none; height: 100dvh; }
+.ww-immersive > header, .ww-immersive > .ww-modebar, .ww-immersive .windward-camera, .ww-immersive .windward-map-caption, .ww-immersive .ww-map-status button { display: none; }
+.ww-immersive canvas { touch-action: none; }
+.ww-immersive .ww-map-status { max-width: min(420px, calc(100% - 28px)); bottom: 14px; }
+.ww-campaign .ww-exit { position: absolute; right: max(14px, env(safe-area-inset-right)); top: max(14px, env(safe-area-inset-top)); z-index: 2; width: 44px; height: 44px; padding: 0; background: #fffdf4e8; border-radius: 50%; }
+.ww-options { position: relative; }
+.ww-rpg-bars { display: grid; gap: 10px; padding: 14px; margin: 12px 0; border: 1px solid #d6dfc6; border-radius: 16px; background: #eff2e4; }
+.ww-rpg-bars label { display: grid; gap: 5px; font-size: 13px; }
+.ww-rpg-bars progress { width: 100%; height: 12px; accent-color: #7b9a6b; }
+.ww-rpg-bars label:first-child progress { accent-color: #ba9174; }
+.ww-rpg-bars label:last-child progress { accent-color: #83aeb7; }
+.ww-rpg-battle .ww-battle-scene { min-height: 0; padding: 12px; margin: 12px 0; }
+.ww-rpg-battle .ww-battle-monster, .ww-rpg-battle .ww-battle-monster svg { width: 90px; height: 90px; min-width: 90px; }
+@media(min-width:600px) { .ww-rpg-bars { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+.ww-rpg-skills { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; margin: 16px 0; }
+.ww-rpg-skills button { display: grid; gap: 6px; padding: 14px; text-align: left; }
+.ww-rpg-skills small { color: #758362; }
+.ww-rpg-question form { display: flex; gap: 10px; flex-wrap: wrap; margin: 15px 0; }
+.ww-rpg-question label { display: grid; flex: 1; gap: 7px; }
+.ww-rpg-question input { box-sizing: border-box; width: 100%; min-height: 44px; border: 1px solid #cad5bd; border-radius: 10px; padding: 10px; font: inherit; }
+.ww-rpg-battle > button, .ww-rpg-question > button, .ww-rpg-camp > button { margin: 7px 5px 7px 0; }
+.ww-rpg-milestones { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0; }
+.ww-rpg-milestones span { border-radius: 20px; padding: 8px 12px; background: #e7eedb; font-size: 13px; }
+.ww-rpg-pack { margin: 20px 0; border: 1px solid #d7dfca; border-radius: 16px; padding: 16px; }
+.ww-rpg-pack p, .ww-rpg-pack small { font-size: 13px; line-height: 1.6; }
+.ww-rpg-pack article { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid #dde5d0; padding-top: 12px; margin-top: 12px; }
+.ww-rpg-pack article small { display: block; }
+@media(max-width:480px) { .ww-rpg-skills { grid-template-columns: 1fr; } }
+.ww-hunt-board { height: 440px; position: relative; border: 1px solid #c9d4ba; border-radius: 20px; background: radial-gradient(circle at 20% 25%,#b4c98c 0 9%,transparent 9.5%),radial-gradient(circle at 80% 65%,#b7cc9c 0 14%,transparent 14.5%),#e5ebd0; overflow: hidden; margin: 20px 0; }
+.ww-hunt-river { position: absolute; left: 66%; width: 7%; height: 100%; background: repeating-linear-gradient(175deg,#86c9c5 0 18px,#9ad6ce 19px 21px,#86c9c5 22px 40px); }
+.ww-hunt-bridge { position: absolute; left: 65%; width: 9%; height: 15px; background: repeating-linear-gradient(90deg,#d8b482 0 7px,#b18b5a 8px 9px); transform: translateY(-50%); border: 2px solid #b49666; }
+.ww-hunt-board .ww-hunt-point { position: absolute; transform: translate(-50%,-50%); display: grid; place-items: center; gap: 0; min-width: 42px; min-height: 44px; padding: 3px 7px; background: #fff8e4; box-shadow: 0 3px 7px #5a6f4922; }
+.ww-hunt-point b { font-size: 20px; color: #b4934e; line-height: 1.1; }
+.ww-hunt-point small { font-size: 10px; color: #667754; white-space: nowrap; }
+.ww-hunt-board .ww-hunt-point.is-fishing { background: #e9f5ee; }
+.ww-hunt-you { position: absolute; color: #c9785e; font-size: 16px; text-shadow: 0 0 3px white; transform: translate(-50%,-50%); pointer-events: none; }
+.ww-hunt-legend { font-size: 12px; color: #71805f; }
+.ww-hunt-regions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; margin: 18px 0; }
+.ww-hunt-regions button { display: grid; text-align: left; gap: 6px; }
+.ww-hunt-regions span { font-size: 11px; }
+.ww-fishing { max-width: 620px; margin: auto; }
+.ww-fishing > button { margin: 5px; }
+.ww-fishing > small { display: block; margin-top: 15px; line-height: 1.7; color: #78876c; }
+.ww-fishing-water { height: 235px; position: relative; overflow: hidden; background: linear-gradient(155deg,#a5d6ce,#65aab4); border-radius: 20px; margin: 18px 0; }
+.ww-fishing-water::before,.ww-fishing-water::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(175deg,transparent 0 35px,#ffffff20 36px 38px,transparent 39px 75px); animation: ww-water-flow 5s linear infinite; }
+.ww-fishing-water::after { opacity: .4; animation-duration: 8s; }
+.ww-fishing-line { position: absolute; height: 145px; width: 2px; background: #faf0d5; left: 52%; top: -20px; transform: rotate(-18deg); transform-origin: top; }
+.ww-fishing-bobber { position: absolute; left: 58%; top: 43%; font-size: 34px; color: #d98273; z-index: 1; text-shadow: 0 2px 1px #fff4dc; animation: ww-float 1.8s ease-in-out infinite; }
+.ww-fishing-shadow { position: absolute; top: 63%; left: 28%; color: #467f8460; font-size: 65px; }
+.ww-fishing-ripple { position: absolute; left: 56%; top: 54%; width: 55px; height: 15px; border: 2px solid #fff8d866; border-radius: 50%; }
+.is-biting .ww-fishing-bobber { animation: ww-float .35s ease-in-out infinite; }
+.is-biting .ww-fishing-ripple { border-color: #fff7b4; border-width: 3px; }
+.ww-fish-catch { display: flex; align-items: center; justify-content: center; min-height: 100px; gap: 10px; padding: 25px 12px; border-radius: 22px; background: #dcece3; color: #527c71; font-size: 35px; margin: 15px 0; }
+.ww-fish-catch strong { max-width: 80%; font-size: 24px; text-align: center; }
+.ww-fish-catch.is-golden { background: #f1e8b8; color: #947b37; }
+.ww-fish-book article { display: flex; gap: 10px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid #dde5cf; }
+.ww-fish-book article small { margin-left: auto; color: #7b8b6f; }
+@keyframes ww-float { 50% { transform: translateY(7px) rotate(8deg); } }
+@keyframes ww-water-flow { to { transform: translateY(35px); } }
+@media(prefers-reduced-motion:reduce) { .ww-fishing-water::before,.ww-fishing-water::after,.ww-fishing-bobber { animation: none; } }
+@media(max-width:480px) { .ww-hunt-board { height: 400px; } .ww-hunt-regions { grid-template-columns: 1fr; } .ww-fishing-water { height: 180px; } }
+.ww-camp-toggle { position: absolute; z-index: 5; top: 14px; left: 14px; min-height: 44px; background: #fffdf1f0; box-shadow: 0 4px 16px #25463630; font-size: 1rem; }
+.ww-phase2 { color: #2e493b; font-size: 1rem; line-height: 1.7; }
+.ww-phase2 h4 { font-size: 1.25rem; margin: 1rem 0 .5rem; }
+.windward-game .ww-phase2 p { font-size: 1rem; }
+.ww-phase2 small { font-size: .875rem; }
+.ww-phase2 .ww-tab-row { position: relative; background: #fcf9f0; padding: 8px 0; }
+.ww-panel { scroll-padding-top: 110px; }
+.ww-phase2 .ww-tab-row button[aria-pressed='true'] { background: #315d4c; color: #fff; }
+.ww-phase2 button { min-height: 44px; font-size: .9375rem; }
+.ww-p2-eyebrow { color: #5d756a; font-size: .875rem; letter-spacing: .09em; }
+.ww-p2-story > h4 { font-size: clamp(1.5rem,4vw,2.25rem); }
+.ww-p2-milestones,.ww-p2-tree,.ww-p2-fieldbook { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); gap: 12px; margin: 18px 0; }
+.ww-p2-milestones article,.ww-p2-tree article,.ww-p2-fieldbook article { padding: 16px; border: 1px solid #c5d6c9; border-radius: 16px; background: #f1f6ec; min-width: 0; overflow-wrap: anywhere; }
+.ww-p2-milestones article { display: grid; gap: 8px; }
+.ww-p2-milestones strong { font-size: 1.5rem; color: #315d4c; }
+.ww-phase2 progress { display: block; width: 100%; height: 10px; accent-color: #4f8168; }
+.ww-phase2 .is-earned { border-color: #598269; background: #e4efdf; }
+.ww-p2-guidance,.ww-p2-notice { padding: 16px; border-left: 4px solid #78996e; border-radius: 0 12px 12px 0; background: #e5efdf; }
+.ww-p2-actions,.ww-p2-focus,.ww-p2-tokens,.ww-phase2 footer { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.ww-p2-focus span { padding: 6px 12px; border: 1px solid #ced6c4; border-radius: 12px; }
+.ww-p2-fieldbook h4 { color: #315d4c; }
+.ww-phase2 form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 20px 0; }
+.ww-phase2 form label { flex: 1 1 200px; display: grid; gap: 6px; }
+.ww-phase2 input { width: 100%; box-sizing: border-box; padding: 12px; font: inherit; border: 1px solid #91aa99; border-radius: 10px; color: #263e32; background: #fff; }
+.ww-p2-history { display: flex; align-items: end; gap: 8px; height: 180px; padding: 15px 0; }
+.ww-p2-history > div { height: 100%; flex: 1; display: flex; align-items: center; justify-content: end; flex-direction: column; gap: 4px; min-width: 0; }
+.ww-p2-history i { display: block; width: min(100%,36px); height: var(--bar); max-height: 115px; min-height: 3px; background: #67937d; border-radius: 6px 6px 0 0; }
+.ww-p2-history small { font-size: .875rem; white-space: nowrap; }
+.ww-p2-library { text-align: center; padding: 35px 18px; border-radius: 20px; color: #f1efd0; background: radial-gradient(ellipse at 50% 0,#668a67,#203e36 75%); }
+.ww-p2-library > span { font-size: 3.5rem; color: #e4d598; }
+.ww-phase2 footer { border-top: 1px solid #ccd7c4; padding-top: 16px; margin-top: 24px; }
+.ww-p3-hero { padding: 26px 22px; border-radius: 22px; color: #f0f4df; background: radial-gradient(ellipse at top right,#759b87,#294e48 75%); margin: 18px 0; }
+.ww-p3-hero > span { font-size: .875rem; letter-spacing: .08em; color: #d7e9bd; }
+.windward-game .ww-p3-hero h4 { font-size: clamp(1.6rem,4vw,2.2rem); color: #f4f1d4; }
+.ww-p3-hero.is-garden { background: linear-gradient(125deg,#3a6450,#71936c); }
+.ww-p3-weather { padding: 12px 16px; border: 1px solid #b9cfbe; border-radius: 16px; background: #e4f0e8; }
+.ww-p3-creature-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,245px),1fr)); gap: 16px; }
+.ww-p3-creature { border: 1px solid #c0d4c7; border-radius: 20px; background: #eff5ec; padding: 18px; min-width: 0; }
+.ww-p3-creature button { margin: 4px 4px 0 0; }
+.ww-p3-portrait { display: grid; place-items: center; height: 145px; background: radial-gradient(ellipse,#deecd1,transparent 75%); border-radius: 50%; }
+.ww-p3-portrait svg { width: 150px; height: 140px; }
+.ww-p3-portrait.is-evolved { background: radial-gradient(ellipse,#f3e7ae,#cfe1c1 70%,transparent); }
+.ww-p3-portrait.is-evolved svg { filter: drop-shadow(0 0 9px #e3c866); transform: scale(1.08); }
+.ww-p3-npc-icon svg { width: 80px; height: 80px; }
+.ww-p3-resource-bar { display: grid; grid-template-columns: repeat(4,1fr); gap: 8px; }
+.ww-p3-resource-bar span { padding: 12px; border: 1px solid #c1d5c3; border-radius: 14px; background: #eef4e8; font-size: .875rem; text-align: center; }
+.ww-p3-resource-bar strong { display: block; font-size: 1.5rem; }
+.ww-p3-chat-log { display: grid; gap: 12px; margin: 20px 0; }
+.ww-p3-chat-log article { max-width: 90%; border-radius: 16px 16px 16px 3px; padding: 14px 16px; background: #e8f0df; overflow-wrap: anywhere; }
+.ww-p3-chat-log article.is-user { justify-self: end; border-radius: 16px 16px 3px 16px; background: #dcebe7; }
+.ww-p3-chat-log small { color: #506b5e; }
+@media(max-width:480px) { .ww-p3-resource-bar { grid-template-columns: 1fr 1fr; } .ww-p3-hero { padding: 20px 16px; } }
+@media(max-width:480px) { .ww-p2-milestones { grid-template-columns: 1fr 1fr; } .ww-p2-milestones article { padding: 12px; } .ww-p2-history { gap: 3px; } .ww-phase2 .ww-tab-row { position: static; } }
+.ww-mail-story { max-width: 620px; margin: auto; }
+.ww-mail-story > p { line-height: 1.8; }
+.ww-mail-story > small { color: #8b795d; }
+.ww-mail-word { display: flex; align-items: center; gap: 12px; padding: 14px; background: #eaf0de; border-radius: 14px; flex-wrap: wrap; }
+.ww-mail-word strong { font-size: 25px; color: #46634d; }
+.ww-mail-word button { margin-left: auto; }
+.ww-mail-choices { display: grid; gap: 10px; }
+.ww-mail-choices button { text-align: left; padding: 14px; }
+.ww-mail-story form { display: flex; gap: 10px; flex-wrap: wrap; margin: 15px 0; }
+.ww-mail-story label { display: grid; gap: 7px; flex: 1; }
+.ww-mail-story input { width: 100%; min-height: 44px; border: 1px solid #cad5bd; border-radius: 10px; padding: 10px; box-sizing: border-box; font: inherit; }
+.ww-mail-example { padding: 15px; border-left: 3px solid #bdad79; background: #f4efdd; font-size: 20px; }
+.ww-mail-story [data-mail-feedback]:not(:empty) { padding: 15px; margin: 15px 0; background: #edf1df; border-radius: 14px; }
+.ww-mail-story [data-mail-close] { margin-top: 18px; }
+.ww-options summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; padding: 0 12px; border: 1px solid #d4dcc9; border-radius: 12px; background: #fffdf4; list-style: none; }
+.ww-options summary::-webkit-details-marker { display: none; }
+.ww-options-panel { position: absolute; right: 0; top: calc(100% + 8px); width: min(300px, 80vw); padding: 14px; border: 1px solid #d4dcc9; border-radius: 14px; background: #fffdf4; box-shadow: 0 12px 35px #385c4630; z-index: 10; display: flex; flex-wrap: wrap; gap: 8px; }
+.ww-options-panel > strong, .ww-options-panel > p { flex-basis: 100%; margin: 0; font-size: 13px; }
+.ww-options-panel .ww-settings { border: 0; padding: 0; }
+.ww-map-status { position: absolute; left: 14px; bottom: 14px; max-width: min(400px, calc(100% - 180px)); display: flex; flex-direction: column; align-items: flex-start; gap: 7px; pointer-events: none; }
+.ww-map-status > span { padding: 7px 10px; border-radius: 12px; background: #fffdf4e8; color: #536b55; font-size: 12px; }
+.ww-map-status button { pointer-events: auto; background: #fcf8ed; }
+@media(max-width:600px) {
+  .ww-map-status { max-width: calc(100% - 28px); bottom: 64px; }
+  .ww-campaign.is-expanded header { padding: 10px 12px; }
+  .ww-campaign.is-expanded header h2 { font-size: 20px; }
+  .ww-campaign.is-expanded header small, .ww-campaign.is-expanded header p, .ww-campaign.is-expanded [data-mode-description] { display: none; }
+  .ww-campaign.is-expanded .ww-modebar { padding: 8px 12px; }
+}
+@keyframes ww-monster-breathe { 50% { transform: translateY(-6px) scale(1.025); } }
+@keyframes ww-monster-hit {
+  15% { transform: translateY(3px) scale(1.12,.86); }
+  38% { transform: translate(-9px,-5px) rotate(-7deg) scale(.94,1.07); }
+  68% { transform: translateX(5px) rotate(4deg) scale(1.035,.97); }
+  100% { transform: translate(0,0) rotate(0) scale(1); }
+}
+.ww-campaign .windward-dpad button:first-child,
+.ww-campaign .windward-dpad button:nth-child(2) { grid-column: auto; }
+.ww-campaign .windward-dpad [data-run] { font-size: 12px; background: #eaf0df; }
+.ww-campaign .windward-dpad [data-run][aria-pressed='true'] { color: #fffbea; background: #69885d; }
+@media(max-width:600px) {
+  .ww-campaign .windward-toolbar { max-width: none; gap: 5px; }
+  .ww-campaign .windward-toolbar button { padding: 8px 10px; }
+  .ww-modebar, .ww-quest-strip { padding: 12px 16px; }
+  .ww-modebar label { width: 100%; }
+  .ww-modebar select { flex: 1; }
+  .ww-modebar p { min-width: 0; font-size: 14px; }
+  .ww-world-grid { grid-template-columns: 1fr; }
+  .ww-panel { padding: 0 16px 18px; }
+  .ww-task { flex-wrap: wrap; padding: 14px; }
+  .ww-task > button { width: 100%; }
+  .ww-battle-scene { padding: 16px; gap: 12px; }
+  .ww-battle-monster { font-size: 48px; }
+  .ww-battle-monster { width: 84px; }
+  .ww-choice-grid { grid-template-columns: 1fr; }
+  .ww-settings { padding: 12px 16px 20px; }
+}
+@media(prefers-reduced-motion:reduce) { .ww-battle-monster, .ww-battle-scene.is-hit .ww-battle-monster { animation: none; } }
+

@@ -5260,6 +5260,7 @@ if (typeof window !== 'undefined') {
     updateVocabSrsBadge();
     const modeTabs = document.getElementById('vocab-mode-tabs');
     if (modeTabs) {
+      modeTabs.hidden = false;
       modeTabs.querySelectorAll('[data-vmode]').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.vmode === state.vocabMode);
         btn.onclick = () => {
@@ -5322,7 +5323,15 @@ if (typeof window !== 'undefined') {
     bankEl.hidden = false;
     document.querySelectorAll('#vocab-srs-view,#vocab-quiz-view,#vocab-games-view,#vocab-podcast-view,#vocab-story-view,#vocab-confusable-view,#vocab-stats-view,#vocab-level1-view').forEach((el) => { el.hidden = true; });
     const pack = getCoursePack(courseId);
-    const items = [...(pack.vocab || []), ...(pack.phrases || [])];
+    const baseItems = [...(pack.vocab || []), ...(pack.phrases || [])];
+    const gameWords = !isJa && Array.isArray(getExt('english-vocab', 'en')?.gameWords) ? getExt('english-vocab', 'en').gameWords : [];
+    const vocabularyIndex = new Map(baseItems.map(item => [item.id, item]));
+    for (const gameWord of gameWords) {
+      if (!gameWord || typeof gameWord.id !== 'string' || typeof gameWord.script !== 'string') continue;
+      const original = vocabularyIndex.get(gameWord.id) || {};
+      vocabularyIndex.set(gameWord.id, { ...gameWord, ...original, windwardId: gameWord.windwardId, example: original.example || gameWord.example, tags: [...new Set([...(original.tags || []), ...(gameWord.tags || [])])] });
+    }
+    const items = [...vocabularyIndex.values()];
     if (!items.length) {
       bankEl.innerHTML = `<div class="vb-empty">กำลังโหลดคลังคำศัพท์ ${isJa ? 'ภาษาญี่ปุ่น JLPT' : 'English'}...</div>`;
       ensureCoursePackLoaded(courseId).then(() => renderCourseVocabulary(courseId));
@@ -5332,9 +5341,11 @@ if (typeof window !== 'undefined') {
     const ext = getExt(extKey) || {};
     const learned = new Set(Array.isArray(ext.learned) ? ext.learned : []);
     const starred = new Set(Array.isArray(ext.starred) ? ext.starred : []);
+    const reviewMode = state.vocabMode === 'srs';
     const filter = state.vocabLevel || 'all';
     const query = String(state.vocabQuery || '').trim().toLowerCase();
     const filtered = items.filter((it) => {
+      if (reviewMode && !learned.has(it.id) && !starred.has(it.id) && !ext.reviewState?.[it.id]) return false;
       const text = [it.script, it.reading, it.th, it.en, ...(it.tags || [])].join(' ').toLowerCase();
       if (isJa) {
         const lvOk = filter === 'all' || it.level === filter || (filter === 'kanji' && (it.tags || []).includes('Kanji')) || (filter === 'phrase' && it.kind === 'phrase');
@@ -5356,6 +5367,49 @@ if (typeof window !== 'undefined') {
          <button type="button" class="vb-chip ${filter === 'toeic' ? 'active' : ''}" data-en-level="toeic">TOEIC</button>`;
 
     bankEl.innerHTML = `<div class="card-panel" style="margin-bottom:12px"><div class="page-head" style="margin:0"><div><h2 style="margin:0">${isJa ? '🇯🇵 คลังคำศัพท์ภาษาญี่ปุ่น · JLPT N5–N4' : '🇬🇧 English Vocabulary'}</h2><p class="page-desc" style="margin:4px 0 0">${isJa ? `ฮิรางานะ คาตาคานะ คันจิ และวลีใช้จริง · ${items.length} รายการ` : `CEFR A1–B1 · คำศัพท์เตรียม IELTS / TOEIC · ${items.length} คำและวลี`}</p></div><strong>${learned.size}/${items.length} เรียนแล้ว</strong></div><div class="vb-controls" style="margin-top:12px"><input type="search" id="en-vocab-search" class="vb-search" placeholder="${isJa ? 'ค้นหาคานะ โรมันจิ คันจิ หรือคำแปลไทย...' : 'ค้นหาคำอังกฤษ คำแปล หรือ tag IELTS/TOEIC'}" value="${escapeHtml(state.vocabQuery || '')}"><div class="vb-chip-row">${chipsHtml}</div></div></div><div class="vocab-grid">${filtered.map((it) => `<article class="vocab-card ${learned.has(it.id) ? 'is-learned' : ''}"><div class="vocab-top"><span class="vocab-hanzi ${isJa ? 'hanzi-font' : 'latin-font'}">${escapeHtml(it.script)}</span><span class="vb-hsk-tag">${escapeHtml(it.level || (isJa ? 'JLPT' : 'CEFR'))}</span></div><div class="vocab-pinyin">${escapeHtml(it.reading || '')}</div><div class="vocab-meaning">${escapeHtml(it.th || it.en || '')}</div><div class="vocab-note">${it.kind === 'phrase' ? '💬 วลีใช้จริง' : '📘 คำศัพท์'} ${(it.tags || []).length ? `· ${escapeHtml(it.tags.join(' · '))}` : ''}</div><div style="display:flex;gap:6px;margin-top:10px"><button type="button" class="btn-secondary en-vocab-speak" data-id="${escapeHtml(it.id)}">🔊 ฟัง</button><button type="button" class="btn-primary en-vocab-learn" data-id="${escapeHtml(it.id)}">${learned.has(it.id) ? '✓ เรียนแล้ว' : '+ สะสม'}</button><button type="button" class="btn-secondary en-vocab-star" data-id="${escapeHtml(it.id)}">${starred.has(it.id) ? '★' : '☆'}</button></div></article>`).join('')}</div>`;
+    const reviewBar = document.createElement('div');
+    reviewBar.className = 'card-panel';
+    reviewBar.innerHTML = `<p>${reviewMode ? 'ทบทวนคำที่เรียนแล้วหรือเก็บไว้' : 'คลังคำศัพท์ทั้งหมด'}</p>
+      ${reviewMode && !filtered.length ? '<p>ยังไม่มีคำที่ตรงกับตัวกรอง ลองเลือกทั้งหมด หรือไปเก็บคำจากคลังศัพท์</p>' : ''}
+      <button type="button" class="btn-secondary">${reviewMode ? 'เปิดคลังคำศัพท์ทั้งหมด' : 'ทบทวนคำที่เก็บไว้'}</button>`;
+    reviewBar.querySelector('button').onclick = () => {
+      state.vocabMode = reviewMode ? 'bank' : 'srs';
+      state.vocabQuery = '';
+      state.vocabLevel = 'all';
+      renderCourseVocabulary(courseId);
+    };
+    bankEl.prepend(reviewBar);
+    if (!isJa && gameWords.length) {
+      const today = todayKey(0);
+      const due = Object.values(ext.reviewState || {}).filter(entry => !entry.nextDue || entry.nextDue <= today).length;
+      const gameReview = document.createElement('button');
+      gameReview.type = 'button'; gameReview.className = 'btn-primary';
+      gameReview.textContent = `ผจญภัยทวนคำสะสม · ถึงเวลา ${due} รายการ`;
+      gameReview.onclick = async () => {
+        const core = window.NihaoCore;
+        if (!core || core.activeCourse !== 'en') return;
+        gameReview.disabled = true;
+        try {
+          const { openWindwardAdventure } = await import('./features/month1/windward-adventure.js');
+          if (gameReview.isConnected && core.activeCourse === 'en') openWindwardAdventure(core, bankEl, () => renderCourseVocabulary('en'), { mode: 'dungeon', returnLabel: 'กลับคลังศัพท์' });
+        } catch { gameReview.disabled = false; core.showToast?.('เปิดเกมไม่สำเร็จ ลองอีกครั้งได้ครับ'); }
+      };
+      reviewBar.append(' ', gameReview);
+    }
+    if (!isJa && reviewMode) {
+      import('./features/month1/airport-dialogue.js').then(({ getEnglishReviewMission, openEnglishReviewMission }) => {
+        const core = window.NihaoCore;
+        if (!core || !reviewBar.isConnected || core.activeCourse !== 'en') return;
+        const count = getEnglishReviewMission(core).length;
+        if (!count) return;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn-primary';
+        button.textContent = `เริ่มภารกิจทวนวลี · ${count} ข้อ`;
+        button.onclick = () => openEnglishReviewMission(core, bankEl, () => renderCourseVocabulary(courseId));
+        reviewBar.append(' ', button);
+      }).catch(() => {});
+    }
     const persist = () => setExt(extKey, { learned: Array.from(learned), starred: Array.from(starred) }, { save: false, reason: `${extKey}-progress` });
     bankEl.querySelector('#en-vocab-search')?.addEventListener('input', (e) => { state.vocabQuery = e.target.value; renderCourseVocabulary(courseId); });
     bankEl.querySelectorAll('[data-en-level]').forEach((b) => b.addEventListener('click', () => { state.vocabLevel = b.dataset.enLevel; state.vocabSet = 1; renderCourseVocabulary(courseId); }));
@@ -9064,7 +9118,16 @@ if (typeof window !== 'undefined') {
     data: { DATA, CHART, WS, PLAN, ENG, L2, PRO, FUN },
     get lexicon() { return LEXICON; },
     ensureLexiconLoaded,
-    getDueVocabSrsCount: () => getDueVocabSrsWords().length,
+    getDueVocabSrsCount: () => getActiveCourseId() === 'en'
+      ? Object.values(getExt('english-vocab', 'en')?.reviewState || {}).filter(entry => !entry.nextDue || entry.nextDue <= todayKey(0)).length
+      : getDueVocabSrsWords().length,
+    openVocabReview: () => {
+      state.vocabMode = 'srs';
+      state.vocabQuery = '';
+      state.vocabLevel = 'all';
+      switchTab('vocab');
+      renderVocab();
+    },
     openVocabBedtimeReview: () => {
       state.vocabMode = 'srs';
       switchTab('vocab');
@@ -9151,6 +9214,34 @@ if (typeof window !== 'undefined') {
         }).catch(() => {});
       } catch { /* optional telemetry */ }
     }
+  });
+  window.NihaoCore.on('today:practice', ({ phase, mode }) => {
+    if (!['view', 'start', 'finish'].includes(phase)) return;
+    try {
+      if (localStorage.getItem('nihao-telemetry') === 'off') return;
+      const today = todayKey();
+      const modeName = ['quick', 'dialogue', 'review'].includes(mode) ? mode : 'today';
+      const course = window.NihaoCore.activeCourse;
+      const key = `nihao-today-${course}-${modeName}-${phase}`;
+      const previous = localStorage.getItem(key);
+      if (phase === 'view' && previous === today) return;
+      localStorage.setItem(key, today);
+      let returnedNextDay = false;
+      if (phase === 'start') {
+        const activityKey = `nihao-today-${course}-last-practice`;
+        returnedNextDay = localStorage.getItem(activityKey) === todayKey(-1);
+        localStorage.setItem(activityKey, today);
+      }
+      fetch('/api/analytics/event', {
+        method: 'POST', credentials: 'same-origin', keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventType: `today.${phase}`,
+          detail: `${course}:${modeName}`,
+          score: Number(returnedNextDay)
+        })
+      }).catch(() => {});
+    } catch { /* optional telemetry */ }
   });
   // Lazy-mount Pinyin 3-Axis Lab & HSK 1-3/HSKK Hub right after initial paint so main bundle stays ultra-lean!
   setTimeout(() => {

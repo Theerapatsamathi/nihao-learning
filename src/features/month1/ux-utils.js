@@ -1,6 +1,5 @@
 // UX/UI Enhancements: Tone-Colored Pinyin, Reading Comfort, Mobile Bottom Nav, Mic Wave & Live 95% HUD
 
-import { getActiveWeakMemory } from '../../modules/ai-memory.js';
 
 const TONE_1_RE = /[āēīōūǖĀĒĪŌŪǕ]/;
 const TONE_2_RE = /[áéíóúǘÁÉÍÓÚǗ]/;
@@ -147,10 +146,10 @@ export function initUxEnhancements(core) {
     nav.setAttribute('aria-label', 'เมนูหลักมือถือ');
     const items = [
       { tab: 'today', icon: '🏠', label: 'วันนี้' },
-      { tab: 'month1', icon: '🗺️', label: 'บทเรียน' },
-      { tab: 'speak-studio', icon: '🎙️', label: 'พูด AI' },
-      { tab: 'china-superapp', icon: '📱', label: 'แอปจีน' },
-      { tab: 'vocab', icon: '📚', label: 'คลังศัพท์' }
+      { tab: 'lesson-path', icon: '🗺️', label: 'บทเรียน' },
+      { tab: 'vocab', icon: '🔄', label: 'ทบทวน' },
+      { tab: 'profile', icon: '👤', label: 'โปรไฟล์' },
+      { tab: 'more', icon: '☰', label: 'เพิ่มเติม' }
     ];
     nav.innerHTML = items.map(it => `
       <button type="button" class="ux-bnav-btn" data-bnav-tab="${it.tab}">
@@ -161,13 +160,7 @@ export function initUxEnhancements(core) {
     `).join('');
 
     const refreshNavBadges = () => {
-      const weakLen = getActiveWeakMemory(core, 9).length;
       const dueSrs = typeof core?.getDueVocabSrsCount === 'function' ? Number(core.getDueVocabSrsCount()) || 0 : 0;
-      const spkBadge = nav.querySelector('[data-bnav-badge="speak-studio"]');
-      if (spkBadge) {
-        spkBadge.hidden = weakLen <= 0;
-        spkBadge.textContent = String(weakLen);
-      }
       const vocBadge = nav.querySelector('[data-bnav-badge="vocab"]');
       if (vocBadge) {
         vocBadge.hidden = dueSrs <= 0;
@@ -177,7 +170,10 @@ export function initUxEnhancements(core) {
 
     const syncActive = (activeTab) => {
       nav.querySelectorAll('.ux-bnav-btn').forEach(b => {
-        b.classList.toggle('active', b.dataset.bnavTab === activeTab);
+        const active = b.dataset.bnavTab === activeTab;
+        b.classList.toggle('active', active);
+        if (active) b.setAttribute('aria-current', 'page');
+        else b.removeAttribute('aria-current');
       });
       refreshNavBadges();
     };
@@ -185,6 +181,15 @@ export function initUxEnhancements(core) {
     nav.querySelectorAll('.ux-bnav-btn').forEach(b => {
       b.addEventListener('click', () => {
         const t = b.dataset.bnavTab;
+        if (t === 'more') {
+          document.getElementById('mobile-menu-btn')?.click();
+          return;
+        }
+        if (t === 'vocab') {
+          core.openVocabReview?.();
+          syncActive(t);
+          return;
+        }
         if (core && typeof core.switchTab === 'function') {
           core.switchTab(t);
           syncActive(t);

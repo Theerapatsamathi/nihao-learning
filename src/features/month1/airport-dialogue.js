@@ -73,6 +73,41 @@ const SCENARIOS = {
       }
     ]
   },
+  market: {
+    id: 'market',
+    eyebrow: 'ตลาดกลางคืน · A1 ซื้อของ',
+    turnKey: 'marketTurn',
+    reviewKey: 'marketReview',
+    turns: [
+      {
+        prompt: 'Welcome to my stall! It gets dark after sunset. What would you like to buy?',
+        phrase: 'What would you like to buy',
+        task: 'หาของที่ให้แสงตอนฟ้ามืด แล้วขอซื้อเป็นภาษาอังกฤษ',
+        hint: 'โคมไฟคือ lantern ลองขอของด้วย I’d like…',
+        sample: "I'd like a lantern, please.",
+        accept: /\b(lantern)\b/,
+        review: 'ขอซื้อโคมไฟสำหรับเดินกลับโรงแรมตอนค่ำ'
+      },
+      {
+        prompt: 'You look thirsty. I have a warm drink made from leaves. What would you like?',
+        phrase: 'a warm drink made from leaves',
+        task: 'สั่งเครื่องดื่มอุ่นที่ชงจากใบไม้',
+        hint: 'ชาคือ tea ลองใช้ Can I have…?',
+        sample: 'Can I have some tea, please?',
+        accept: /\btea\b/,
+        review: 'ขอชาร้อนจากพนักงานที่โรงแรม'
+      },
+      {
+        prompt: 'It is hot tonight. You can wave this to cool yourself. What would you like?',
+        phrase: 'wave this to cool yourself',
+        task: 'ขอของที่ใช้โบกให้ตัวเองเย็นลง',
+        hint: 'พัดคือ fan ลองพูด I’d like a fan.',
+        sample: "I'd like a fan, please.",
+        accept: /\bfan\b/,
+        review: 'ขอพัดหนึ่งอันจากร้านขายของที่ระลึก'
+      }
+    ]
+  },
   meeting: {
     id: 'meeting',
     eyebrow: 'ในการประชุมงาน · A2 ทำงาน',
@@ -137,9 +172,9 @@ export function matchesAirportReply(index, text) {
 export function scenarioDue(core, scenarioId = 'airport') {
   const scenario = getEnglishScenario(scenarioId);
   const today = core.todayKey();
-  const ext = core.getExt('month1') || {};
+  const ext = core.getExt('month1', 'en') || {};
   return Object.entries(ext[scenario.reviewKey] || {})
-    .filter(([id, date]) => scenario.turns[id] && date <= today)
+    .filter(([id, date]) => scenario.turns[id] && typeof date === 'string' && date && date <= today)
     .map(([id]) => Number(id));
 }
 
@@ -147,26 +182,55 @@ export function airportDue(core) {
   return scenarioDue(core, 'airport');
 }
 
-export function openEnglishDialogue(core, host, back, { scenarioId = 'intro', review = false, onAdvanceUnit = null } = {}) {
+export function getEnglishReviewMission(core) {
+  const ext = core.getExt('month1', 'en') || {};
+  return Object.values(SCENARIOS).flatMap((scenario) =>
+    scenarioDue(core, scenario.id).map((id) => ({ scenario, id, due: ext[scenario.reviewKey][id] }))
+  ).sort((a, b) => a.due.localeCompare(b.due)).slice(0, 3);
+}
+
+export function openEnglishReviewMission(core, host, back) {
+  return openEnglishDialogue(core, host, back, { review: true, mission: getEnglishReviewMission(core) });
+}
+
+export function openEnglishDialogue(core, host, back, { scenarioId = 'intro', review = false, mission = null, quick = false, onAdvanceUnit = null } = {}) {
   const scenario = getEnglishScenario(scenarioId);
-  const queue = review ? scenarioDue(core, scenario.id) : scenario.turns.map((_, idx) => idx);
+  if (!review && scenario.id === 'market' && !core.getExt('month1', 'en')?.dialogueDone?.airport) return back();
   const extInit = core.getExt('month1') || {};
-  let position = review ? 0 : Number(extInit[scenario.turnKey]) || 0;
+  const savedTurn = Number(extInit[scenario.turnKey]) || 0;
+  const turnIds = review ? (mission ? [] : scenarioDue(core, scenario.id))
+    : quick ? [scenario.turns[savedTurn] ? savedTurn : 0]
+      : scenario.turns.map((_, idx) => idx);
+  const queue = mission || turnIds.map((id) => ({ scenario, id }));
+  let position = review || quick ? 0 : savedTurn;
+  const track = (phase) => core.emit?.('today:practice', { phase, mode: review ? 'review' : quick ? 'quick' : 'dialogue' });
+  if (queue.length) track('start');
+  if (queue.length && !review && !quick) {
+    core.setExt('month1', { dialogueResume: scenario.id }, { course: 'en' });
+  }
   if (!queue[position] && queue[position] !== 0) position = 0;
 
   const renderCompletionCard = () => {
     const prevDone = core.getExt('month1')?.dialogueDone || {};
-    core.setExt('month1', { dialogueDone: { ...prevDone, [scenario.id]: true }, [scenario.turnKey]: 0 }, { course: 'en' });
-    core.addXp?.(20, `en-dialogue-${scenario.id}`);
-    core.spawnConfetti?.(24);
+    const newAirportStamp = !quick && scenario.id === 'airport' && !prevDone.airport;
+    const newMarketPostcard = !quick && scenario.id === 'market' && !prevDone.market;
+    const replay = (scenario.id === 'airport' || scenario.id === 'market') && prevDone[scenario.id];
+    const xp = quick ? 0 : replay ? 5 : 20;
+    if (!quick) {
+      core.setExt('month1', { dialogueDone: { ...prevDone, [scenario.id]: true }, [scenario.turnKey]: 0, dialogueResume: null }, { course: 'en' });
+      core.addXp?.(xp, `en-dialogue-${scenario.id}`);
+      core.spawnConfetti?.(24);
+    }
     host.innerHTML = `
       <section class="card-panel airport-session" style="text-align:center;padding:24px 20px">
         <div style="font-size:44px">🎉</div>
-        <span class="m1-status-pill pass" style="margin-top:6px">✓ ผ่านบทสนทนาครบ ${queue.length} รอบ (+20 XP)</span>
+        <span class="m1-status-pill pass" style="margin-top:6px">${quick ? '✓ จบรอบฝึก 90 วิ' : `✓ ผ่านบทสนทนาครบ ${queue.length} รอบ (+${xp} XP)`}</span>
+        ${newAirportStamp ? '<p class="m1-airport-stamp">✈ ตราประทับสนามบิน · ได้รับแล้ว</p>' : ''}
+        ${newMarketPostcard ? '<p class="m1-market-postcard">🏮 โปสการ์ดตลาดกลางคืน · ได้รับแล้ว</p>' : ''}
         <h2 style="margin:10px 0 6px">${core.escapeHtml(scenario.eyebrow)} สำเร็จ!</h2>
         <p class="m1-muted" style="margin:0 0 14px">ประโยคที่คุณพูดผ่านแล้วในบทนี้ (แตะเพื่อฟังทวนสำเนียง):</p>
         <div style="display:flex;flex-direction:column;gap:8px;text-align:left;margin-bottom:18px">
-          ${scenario.turns
+          ${queue.map(({ id }) => scenario.turns[id])
             .map(
               (t) => `
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--sys-fill-3,rgba(120,120,128,.09))">
@@ -197,19 +261,23 @@ export function openEnglishDialogue(core, host, back, { scenarioId = 'intro', re
     host.querySelector('[data-back-today]')?.addEventListener('click', () => back());
   };
 
+  let cleared = 0;
   const draw = () => {
-    const id = queue[position];
+    const { id, scenario } = queue[position];
     const turn = scenario.turns[id];
+    let assisted = false;
     let recognition;
     const save = (patch) => core.setExt('month1', patch, { course: 'en' });
     const listen = (text, rate) => core.speak(text, undefined, 'en-US', rate);
 
     host.innerHTML =
-      `<section class="card-panel airport-session">` +
+      `<section class="card-panel airport-session${mission ? ' m1-review-mission' : ''}${scenario.id === 'market' ? ' m1-market-session' : ''}">` +
       `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">` +
-      `<small class="m1-tag">${core.escapeHtml(review ? `ทวนวลี · ${scenario.eyebrow}` : scenario.eyebrow)} · ${position + 1}/${queue.length}</small>` +
+      `<small class="m1-tag">${core.escapeHtml(mission ? 'ภารกิจทวนวลี' : review ? `ทวนวลี · ${scenario.eyebrow}` : scenario.eyebrow)} · ${position + 1}/${queue.length}</small>` +
       `<button type="button" class="btn-secondary m1-mini-btn" data-exit>✕ กลับหน้าวันนี้</button>` +
       `</div>` +
+      (mission || (!review && ['airport', 'market'].includes(scenario.id)) ? `<progress class="m1-mission-progress" max="${queue.length}" value="${position}" aria-label="ความคืบหน้าภารกิจ"></progress>` : '') +
+      (!review && scenario.id === 'market' ? '<p class="m1-market-npc">🏮 มีรา · เจ้าของร้านของนักเดินทาง</p>' : '') +
       `<h2 style="margin:10px 0 8px">${core.escapeHtml(review ? turn.review : turn.task)}</h2>` +
       (review
         ? ''
@@ -219,7 +287,7 @@ export function openEnglishDialogue(core, host, back, { scenarioId = 'intro', re
           `<button type="button" class="btn-secondary" data-piece>🔍 ฟังเฉพาะวลีสำคัญ</button>` +
           `</div>` +
           `<details style="margin-bottom:8px"><summary>อ่านประโยคที่อีกฝ่ายพูด</summary><p lang="en" class="latin-font" style="margin:6px 0 0;font-weight:600">${core.escapeHtml(turn.prompt)}</p></details>`) +
-      `<form>` +
+      `<form class="m1-dialogue-form">` +
       `<label>คำตอบของคุณ (พิมพ์หรือกดไมค์พูด)<input required autocomplete="off" lang="en" placeholder="${core.escapeHtml(turn.sample)}"></label>` +
       `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">` +
       `<button type="submit" class="btn-primary">ส่งคำตอบ</button>` +
@@ -236,6 +304,7 @@ export function openEnglishDialogue(core, host, back, { scenarioId = 'intro', re
     const el = (selector) => host.querySelector(selector);
     const status = el('[role=status]');
     const remember = () => {
+      assisted = true;
       const dates = { ...(core.getExt('month1')?.[scenario.reviewKey] || {}) };
       dates[id] = core.todayKey(1);
       save({ [scenario.reviewKey]: dates });
@@ -276,27 +345,45 @@ export function openEnglishDialogue(core, host, back, { scenarioId = 'intro', re
       }
       recognition?.abort();
       core.playChime?.('ok');
-      if (review && scenarioDue(core, scenario.id).includes(id)) {
+      if (review && !assisted && scenarioDue(core, scenario.id).includes(id)) {
         const dates = { ...(core.getExt('month1')?.[scenario.reviewKey] || {}) };
         delete dates[id];
         save({ [scenario.reviewKey]: dates });
+        cleared++;
       }
       status.textContent = `✅ สื่อความหมายได้ชัดเจน! · ตัวอย่างธรรมชาติ: "${turn.sample}"`;
+      if (!review && !quick && position + 1 < queue.length) save({ [scenario.turnKey]: position + 1 });
       el('form').hidden = true;
+      const progressBar = el('.m1-mission-progress');
+      if (progressBar) progressBar.value = position + 1;
       el('[data-next]').hidden = false;
       if (position + 1 === queue.length) el('[data-next]').textContent = 'จบบทฝึกวันนี้ ✓';
     };
 
     el('[data-next]').onclick = () => {
       position++;
-      if (!review) save({ [scenario.turnKey]: position % queue.length });
+      if (!review && !quick) save({ [scenario.turnKey]: position % queue.length });
       if (position < queue.length) {
         draw();
       } else if (review) {
-        core.addXp?.(15, `en-dialogue-review-${scenario.id}`);
+        track('finish');
+        if (mission) {
+          const xp = cleared * 5;
+          if (xp) core.addXp?.(xp, 'en-review-mission');
+          host.innerHTML = `<section class="card-panel m1-review-mission">
+            <h2>จบภารกิจทวนวลี</h2>
+            <p>จำได้ด้วยตัวเอง ${cleared}/${queue.length} วลี · +${xp} XP</p>
+            ${cleared < queue.length ? '<p>วลีที่ยังติดจะกลับมาให้ลองใหม่พรุ่งนี้</p>' : ''}
+            <button type="button" class="btn-primary" data-mission-back>กลับจากภารกิจ</button>
+          </section>`;
+          host.querySelector('[data-mission-back]').onclick = back;
+          return;
+        }
+        if (cleared) core.addXp?.(cleared * 5, `en-dialogue-review-${scenario.id}`);
         back();
-        core.showToast?.('ทวนวลีครบแล้ว!', '+15 XP');
+        core.showToast?.('จบรอบทวนวลี', `+${cleared * 5} XP`);
       } else {
+        track('finish');
         renderCompletionCard();
       }
     };

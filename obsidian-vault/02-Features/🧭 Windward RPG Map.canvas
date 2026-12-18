@@ -1,0 +1,134 @@
+{
+  "nodes": [
+    {
+      "id": "w-grp-core",
+      "type": "group",
+      "x": -520,
+      "y": -320,
+      "width": 560,
+      "height": 260,
+      "color": "4",
+      "label": "🌍 World, Terrain & Motion Engine"
+    },
+    {
+      "id": "w-grp-rpg",
+      "type": "group",
+      "x": 100,
+      "y": -320,
+      "width": 520,
+      "height": 260,
+      "color": "1",
+      "label": "⚔️ RPG, Combat & Monsters"
+    },
+    {
+      "id": "w-grp-campaign",
+      "type": "group",
+      "x": -520,
+      "y": 0,
+      "width": 560,
+      "height": 240,
+      "color": "5",
+      "label": "📖 Campaign, Learning & Session"
+    },
+    {
+      "id": "w-grp-side",
+      "type": "group",
+      "x": 100,
+      "y": 0,
+      "width": 520,
+      "height": 240,
+      "color": "2",
+      "label": "🎣 Side Activities & Phase 2"
+    },
+    {
+      "id": "w-doc",
+      "type": "file",
+      "file": "02-Features/🧭 Windward Adventure RPG.md",
+      "x": -180,
+      "y": -520,
+      "width": 360,
+      "height": 140,
+      "color": "6"
+    },
+    {
+      "id": "w-world",
+      "type": "text",
+      "text": "### World & Engine\n- `windward-world.js`\n- `windward-engine.js`\n- `windward-terrain.js`\n- `windward-map.js`",
+      "x": -490,
+      "y": -270,
+      "width": 240,
+      "height": 180
+    },
+    {
+      "id": "w-motion",
+      "type": "text",
+      "text": "### Navigation & Motion\n- `windward-navigation.js`\n- `windward-motion.js`\n- `windward-traveller.js`\n- QA: `windward-motion-qa.html`",
+      "x": -220,
+      "y": -270,
+      "width": 230,
+      "height": 180
+    },
+    {
+      "id": "w-rpg",
+      "type": "text",
+      "text": "### RPG Core\n- `windward-rpg.js`\n- `windward-rpg-panel.js`\n- `windward-hunt-map.js`\n- `windward-monster-art.js`",
+      "x": 130,
+      "y": -270,
+      "width": 230,
+      "height": 180
+    },
+    {
+      "id": "w-voice",
+      "type": "text",
+      "text": "### UI & Voice\n- `windward-adventure.js`\n- `windward-panels.js`\n- `windward-voice.js`",
+      "x": 380,
+      "y": -270,
+      "width": 210,
+      "height": 180
+    },
+    {
+      "id": "w-campaign",
+      "type": "text",
+      "text": "### Campaign & Content\n- `windward-campaign.js`\n- `windward-content.js`\n- `windward-advanced-content.js`",
+      "x": -490,
+      "y": 50,
+      "width": 240,
+      "height": 160
+    },
+    {
+      "id": "w-learn",
+      "type": "text",
+      "text": "### Learning Loop\n- `windward-learning.js`\n- `windward-session.js`\n- `windward-exploration.js`",
+      "x": -220,
+      "y": 50,
+      "width": 230,
+      "height": 160
+    },
+    {
+      "id": "w-side",
+      "type": "text",
+      "text": "### Fishing & Mail\n- `windward-fishing.js` + panel\n- `windward-mail.js` + panel",
+      "x": 130,
+      "y": 50,
+      "width": 230,
+      "height": 160
+    },
+    {
+      "id": "w-phase2",
+      "type": "text",
+      "text": "### Phase 2 Expansion\n- `windward-phase2.js`\n- `windward-phase2-panel.js`\n- QA: `windward-phase2-qa.html`",
+      "x": 380,
+      "y": 50,
+      "width": 210,
+      "height": 160
+    }
+  ],
+  "edges": [
+    { "id": "we-1", "fromNode": "w-doc", "fromSide": "bottom", "toNode": "w-grp-core", "toSide": "top" },
+    { "id": "we-2", "fromNode": "w-doc", "fromSide": "bottom", "toNode": "w-grp-rpg", "toSide": "top" },
+    { "id": "we-3", "fromNode": "w-world", "fromSide": "right", "toNode": "w-motion", "toSide": "left" },
+    { "id": "we-4", "fromNode": "w-motion", "fromSide": "right", "toNode": "w-rpg", "toSide": "left" },
+    { "id": "we-5", "fromNode": "w-grp-core", "fromSide": "bottom", "toNode": "w-grp-campaign", "toSide": "top" },
+    { "id": "we-6", "fromNode": "w-grp-rpg", "fromSide": "bottom", "toNode": "w-grp-side", "toSide": "top" }
+  ]
+}

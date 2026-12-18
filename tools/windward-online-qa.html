@@ -1,0 +1,11 @@
+<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Windward Online · Local UI QA</title>
+<body style="margin:0"><section class="windward-game" style="min-height:100vh;padding:20px"><dialog class="windward-journal ww-panel"><div class="windward-journal-head"><h3 id="title"></h3></div><div id="body"></div></dialog></section>
+<script type="module">
+import '../src/features/month1/windward-adventure.css';
+import {createWindwardOnlineClient} from '../src/features/month1/windward-online-client.js';
+import {createWindwardOnlinePanel} from '../src/features/month1/windward-online-panel.js';
+const dialog=document.querySelector('dialog'),body=document.querySelector('#body');
+const client=createWindwardOnlineClient({storage:localStorage,fetchImpl:(url,init)=>fetch(`http://127.0.0.1:5290${url}`,{...init,credentials:'omit',headers:{...init.headers,Authorization:'Bearer local-qa-alice'}})});
+const panel=createWindwardOnlinePanel({body,client,core:{on(){return()=>{};}},showPanel(title,html){document.querySelector('#title').textContent=title;body.innerHTML=html;if(!dialog.open)dialog.showModal();dialog.scrollTop=0;},close(){dialog.close();},back(){panel.open();},login(){},listen(text){let p=document.createElement('p');p.textContent='เสียงจำลอง QA: '+text;body.append(p);}});
+panel.open();
+</script></body></html>

@@ -21,7 +21,7 @@ const PRIMARY_SECTIONS = [
   {
     id: 'write-studio',
     title: '✍️ คัดอักษร & ศูนย์สอบ HSK',
-    tabs: ['copybook', 'lesson-path', 'mock']
+    tabs: ['hanzi-master', 'copybook', 'lesson-path', 'mock']
   },
   {
     id: 'social',

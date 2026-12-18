@@ -1,0 +1,516 @@
+import sourceUrl from './hanzi-strokes.json?url';
+import {
+  hasMastery,
+  sentences,
+  glyphs,
+  lines,
+  phase,
+  check,
+  sizeFor,
+  levels,
+  skills,
+  score,
+} from './hanzi-memory.js';
+import {
+  ALL_BOOTCAMP_CHARS as all,
+  BOOTCAMP_CHAR_MAP as map,
+  HANZI_BOOTCAMP_DECKS as decks,
+} from './hanzi-master-data.js';
+const btn = (id, label, primary = false) =>
+  `<button type="button" class="${primary ? 'btn-primary' : 'btn-secondary'} m1-mini-btn" data-lab="${id}">${label}</button>`;
+const svg = (body) => `<svg viewBox="0 0 1024 1024" aria-hidden="true">${body}</svg>`;
+const path = (p, color, width = 36, extra = '') =>
+  `<polyline points="${p.join(' ')}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round" ${extra}/>`;
+const shape = (h, paint) =>
+  svg(
+    `<g transform="translate(0 900) scale(1 -1)">${glyphs[h].strokes.map((d, i) => `<path fill="${paint(i)}" d="${d}"/>`).join('')}</g>`,
+  );
+export const shuffle = (a) => {
+  a = [...a];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+};
+const labels = ['คัดตาม', 'ลายน้ำจาง', 'เขียนเอง', 'สอบความจำ'];
+const modes = ['ฟังเสียง', 'ดูความหมาย', 'ดูพินอิน', 'เติมคำ', 'ฟังประโยค'];
+const record = (core, h) => core.getExt('hanziMaster')?.chars?.[h];
+function modal(host) {
+  const d = document.createElement('dialog');
+  d.className = 'hm-lab';
+  host.append(d);
+  d.onclose = () => d.remove();
+  d.showModal();
+  return d;
+}
+function guide(h, i) {
+  const p = lines(h)[i];
+  if (!p) return '';
+  const [x, y] = p.at(-1),
+    [a, b] = p.at(-2),
+    angle = (Math.atan2(y - b, x - a) * 180) / Math.PI;
+  return (
+    path(p, '#087eb2', 24, 'class="hlab-flow" pathLength="100"') +
+    `<circle cx="${p[0][0]}" cy="${p[0][1]}" r="26" fill="#0c997a"/><path transform="translate(${x} ${y}) rotate(${angle})" fill="#087eb2" d="M20 0 L-49 -36 V36Z"/>`
+  );
+}
+function surface(el, h, stage, ink, color, faded) {
+  const draw = () => {
+    el.innerHTML = svg(
+      (stage < 2
+        ? lines(h)
+            .map((p) => path(p, stage === 0 ? '#aebed3' : `rgba(75,101,145,${faded})`, 52))
+            .join('')
+        : '') +
+        ink.map((p) => path(p, color)).join('') +
+        (stage === 0 ? guide(h, ink.length) : ''),
+    );
+  };
+  let active = null;
+  const point = (e) => {
+    const r = el.getBoundingClientRect();
+    return [((e.clientX - r.left) * 1024) / r.width, ((e.clientY - r.top) * 1024) / r.height];
+  };
+  el.onpointerdown = (e) => {
+    if (active !== null || e.button !== 0) return;
+    e.preventDefault();
+    active = e.pointerId;
+    el.setPointerCapture(active);
+    ink.push([point(e)]);
+    draw();
+  };
+  el.onpointermove = (e) => {
+    if (active === e.pointerId) {
+      ink.at(-1).push(point(e));
+      draw();
+    }
+  };
+  el.onpointerup = (e) => {
+    if (active === e.pointerId) {
+      ink.at(-1).push(point(e));
+      active = null;
+      draw();
+    }
+  };
+  el.onpointercancel = el.onlostpointercapture = (e) => {
+    if (active === e.pointerId) {
+      ink.pop();
+      active = null;
+      draw();
+    }
+  };
+  el.oncontextmenu = (e) => e.preventDefault();
+  draw();
+  return draw;
+}
+function prompt(c, m) {
+  const word = c.ex.split(' ')[0];
+  const sentence = sentences[c.hz] || `请跟我读：“${word}”。`;
+  const question = [
+    `ฟังแล้วเขียน · ${c.th}`,
+    c.th,
+    all.some((a) => a.hz !== c.hz && a.py === c.py) ? c.py + ' · ' + c.th : c.py,
+    `${word.replaceAll(c.hz, '□')} · ${c.th}`,
+    `ฟังประโยคแล้วเขียนตัวที่หมายถึง “${c.th}”`,
+  ][m];
+  return { question, sound: m === 4 ? sentence : c.hz };
+}
+function exercise(core, d, save, queue, title, finish, color = '#102342', sheet = false) {
+  let index = 0,
+    hits = 0,
+    combo = 0;
+  const missed = new Set();
+  let completed = false;
+  const dashboardOpen = Boolean(d.parentElement?.querySelector('.hlab-table'));
+  d.addEventListener('close', () => {
+    if (!completed && dashboardOpen) finish?.();
+  });
+  function render() {
+    const { c, stage, m, preview } = queue[index],
+      h = c.hz;
+    const { question, sound } = prompt(c, m);
+    const ink = [];
+    const act = (id, fn) => {
+      const b = d.querySelector(`[data-lab="${id}"]`);
+      if (b) b.onclick = fn;
+    };
+    d.innerHTML = `<div class="hlab-row"><b>${title} · ${index + 1}/${queue.length}</b>${btn('expand', d.classList.contains('wide') ? 'ย่อ' : 'ขยายเต็มจอ')}${btn('exit', 'ออก')}</div>
+ <progress value="${index}" max="${queue.length}"></progress>
+ <small>${labels[stage]} · ${stage === 3 ? modes[m] : 'ถูกติดกัน ' + combo + ' ครั้ง'}</small>
+ <h2>${stage < 2 ? h + ' · ' + c.py + ' · ' + c.th : stage === 2 ? c.py + ' · ' + c.th : question}</h2>
+ <div class="hlab-pair"><div class="hlab-pad"></div><div class="hlab-answer" hidden></div></div>
+ <div class="hlab-msg" role="status"></div>
+ <div class="hlab-row actions">${btn('sound', 'ฟังอีกครั้ง')}${btn('undo', 'ย้อนขีด')}${btn('clear', 'ล้าง')}${btn('check', 'ตรวจคำตอบ', true)}${btn('giveup', 'นึกไม่ออก')}</div>`;
+    act('exit', () => d.close());
+    act('expand', () => {
+      d.classList.toggle('wide');
+      d.querySelector('[data-lab=expand]').textContent = d.classList.contains('wide')
+        ? 'ย่อ'
+        : 'ขยายเต็มจอ';
+    });
+    const pad = d.querySelector('.hlab-pad'),
+      msg = d.querySelector('.hlab-msg'),
+      actions = d.querySelector('.actions');
+    if (preview) {
+      pad.innerHTML = shape(h, () => '#142340');
+      actions.hidden = true;
+      let left = 5;
+      const tick = () => {
+        if (!pad.isConnected || !d.open) return;
+        if (left) {
+          msg.textContent = `จำรูปไว้ · ซ่อนใน ${left--} วินาที`;
+          setTimeout(tick, 1000);
+        } else {
+          queue[index].preview = false;
+          render();
+        }
+      };
+      tick();
+      return;
+    }
+    if (stage === 3 && (m === 0 || m === 4)) core.speak(sound);
+    const draw = surface(
+      pad,
+      h,
+      stage,
+      ink,
+      color,
+      Math.max(0.1, 0.32 - 0.22 * (index / queue.length - 0.25) * 4),
+    );
+    act('sound', () => core.speak(sound));
+    act('undo', () => {
+      ink.pop();
+      draw();
+    });
+    act('clear', () => {
+      ink.length = 0;
+      draw();
+    });
+    msg.textContent = stage === 0 ? 'เริ่มที่จุดสีเขียว แล้วลากตามลูกศร' : 'เขียนให้ครบทุกขีดแล้วกดตรวจ';
+    function submit(giveup) {
+      if (!giveup && !ink.length) {
+        msg.textContent = 'ลองเขียนก่อน หรือเลือกนึกไม่ออก';
+        return;
+      }
+      const issue = giveup ? { i: 0, why: 'ดูต้นแบบแล้วลองอีกครั้ง' } : check(h, ink);
+      const ok = !issue;
+      if (ok) {
+        hits++;
+        combo++;
+      } else {
+        combo = 0;
+        missed.add(h);
+      }
+      save(h, stage < 2 ? 'trace' : 'write', ok);
+      if (!sheet && !ok && !queue[index].repeat && queue.length > 1)
+        queue.splice(index + 3, 0, { c, stage: 3, m: 1, repeat: true });
+      const answer = d.querySelector('.hlab-answer');
+      pad.style.pointerEvents = 'none';
+      pad.innerHTML = svg(ink.map((p, i) => path(p, issue?.i === i ? '#d43246' : color)).join(''));
+      answer.hidden = false;
+      answer.innerHTML = shape(h, (i) => (issue?.i === i ? '#e44155' : '#13755f'));
+      msg.textContent = `${ok ? '✓ ถูกต้อง' : issue.why + ' · ขีดที่ ' + (issue.i + 1)} · ${h} ${c.py} · ${c.th}`;
+      actions.innerHTML =
+        btn('demo', 'ดูขีดซ้ำ') + btn('next', index + 1 === queue.length ? 'ดูผล' : 'ถัดไป →', true);
+      const demo = () => {
+        answer.innerHTML = svg(
+          lines(h)
+            .map((p) => path(p, '#ccd6e4'))
+            .join('') + guide(h, issue?.i ?? 0),
+        );
+        let i = issue?.i ?? 0;
+        const frame = answer.firstChild;
+        function step() {
+          if (!frame.isConnected) return;
+          frame.innerHTML =
+            lines(h)
+              .map((p, j) => path(p, j < i ? '#203657' : '#ccd6e4'))
+              .join('') + guide(h, i);
+          if (++i <= lines(h).length) setTimeout(step, 850);
+        }
+        step();
+      };
+      act('demo', demo);
+      act('next', () => {
+        if (++index < queue.length) {
+          render();
+          return;
+        }
+        d.innerHTML = `<h2>ถูก ${hits} จาก ${queue.length} ครั้ง</h2><p>${missed.size ? 'ฝึกเพิ่ม · ' + [...missed].join('  ') : 'ทำได้ครบทุกข้อ'}</p><div class="hlab-row">${btn('done', 'เสร็จแล้ว', true)}</div>`;
+        act('done', () => {
+          completed = true;
+          d.close();
+          finish?.(hits, missed);
+        });
+      });
+    }
+    act('check', () => submit(false));
+    act('giveup', () => submit(true));
+  }
+  render();
+}
+export function mountSheet(core, host, c, save, finish, color) {
+  const el = host.querySelector('.hlab-sheet');
+  let n = sizeFor(record(core, c.hz));
+  function paint() {
+    el.innerHTML = `<div class="hlab-row"><b>ฝึกคัด · ${n} ช่อง</b>${levels.map((v, i) => `<button type="button" class="m1-chip ${v === n ? 'active' : ''}" data-size="${v}">${['Quick', 'Standard', 'Intensive', 'Master'][i]} ${v}</button>`).join('')}</div>
+ <div class="hlab-plan">${labels.map((l, j) => `<div>${l}<strong>${Array.from({ length: n }, (_, i) => phase(i, n)).filter((v) => v === j).length} ช่อง</strong></div>`).join('')}</div>
+ <div class="hlab-row">${btn('start', 'เริ่มคัด ' + n + ' ช่อง', true)}${btn('hide', 'ดู 5 วิ → ซ่อนแล้วเขียน')}${btn('blind', 'สอบทันที')}</div><small>ปรับจำนวนเริ่มต้นตามผลเขียนเอง · ตรวจจากรูปและลำดับขีดโดยประมาณ</small>`;
+    el.querySelectorAll('[data-size]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          n = +b.dataset.size;
+          paint();
+        }),
+    );
+    el.querySelectorAll('[data-lab]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          const start = b.dataset.lab === 'start';
+          const q = start
+            ? Array.from({ length: n }, (_, i) => ({
+                c,
+                stage: phase(i, n),
+                preview: phase(i, n) === 2 && phase(i - 1, n) === 1,
+                m: Math.max(0, i - Math.ceil(0.75 * n)) % 5,
+              }))
+            : [{ c, stage: 2, preview: b.dataset.lab === 'hide', m: 1 }];
+          exercise(core, modal(host), save, q, 'ฝึกเขียน', finish, color, start);
+        }),
+    );
+  }
+  paint();
+}
+
+export function quiz(core, host, save, items, title, finish, mode = -1) {
+  if (!items.length) return;
+  exercise(
+    core,
+    modal(host),
+    save,
+    items.map((c, i) => ({ c, stage: 3, m: mode < 0 ? i % 5 : mode })),
+    title,
+    finish,
+  );
+}
+export function dashboard(store, today) {
+  const rows = all.filter((c) => store.chars?.[c.hz]);
+  const pct = (c, k) => score(store.chars[c.hz], k);
+  const due = rows
+    .filter((c) => store.chars[c.hz].writeDue <= today)
+    .sort((a, b) => store.chars[a.hz].writeDue.localeCompare(store.chars[b.hz].writeDue));
+  const weak = rows
+    .filter((c) => ['write', 'read', 'meaning'].some((k) => (pct(c, k) ?? 0) < 80))
+    .sort((a, b) => (pct(a, 'write') ?? 0) - (pct(b, 'write') ?? 0));
+  return {
+    due,
+    weak,
+    html: `<section class="hm-pb-card"><h3>听写 · เขียนตามคำบอก</h3>
+ <div class="hlab-row"><select aria-label="ชุดอักษร" id="hlab-deck"><option value="">ทุกชุด</option>${decks.map((d) => `<option value="${d.id}">${d.title}</option>`).join('')}</select><select aria-label="รูปแบบโจทย์" id="hlab-mode"><option value="-1">ผสม 5 แบบ</option>${modes.map((m, i) => `<option value="${i}">${m}</option>`).join('')}</select>${btn('dictate', 'เริ่ม 5 ข้อ', true)}</div>
+ <h3>ความจำรายตัว · ${rows.length}/${all.length}</h3>
+ <div class="hlab-row">${due.length ? btn('due', 'ถึงเวลาเขียนซ้ำ ' + due.length + ' ตัว', true) : 'ไม่มีรอบเขียนค้างวันนี้'}${weak.length ? btn('weak', 'ฝึกเฉพาะจุดอ่อนของฉัน') : ''}</div>
+ <p>ทวนวันที่ 1 · 3 · 7 · 14 · 30 หลังเริ่มเขียนเอง ถ้าผิดจะเริ่มรอบใหม่พรุ่งนี้</p>
+ <div class="hlab-table"><table><thead><tr><th>อักษร</th><th>อ่าน</th><th>แปล</th><th>คัด</th><th>เขียนเอง</th><th>สถานะ</th><th>ทวนครั้งหน้า</th></tr></thead>
+ <tbody>${rows.map((c) => `<tr><td>${btn(c.hz, c.hz)}</td>${skills.map((k) => `<td>${pct(c, k) === null ? '—' : pct(c, k) + '%'}</td>`).join('')}<td>${pct(c, 'write') === null ? 'รอสอบ' : pct(c, 'write') < 80 ? 'คัดเพิ่ม' : weak.includes(c) ? 'ทวนอ่าน/แปล' : hasMastery(store.chars[c.hz]) ? 'แม่นแล้ว' : 'รอทวนข้ามวัน'}</td><td>${store.chars[c.hz].writeDue || '—'}</td></tr>`).join('')}</tbody></table></div>
+ <small>— ยังไม่มีผล · แตะอักษรเพื่อฝึกซ้ำ · <a href="${sourceUrl}" download>ข้อมูลขีด</a> · <a href="/vendor/hanzi-strokes-license.txt" target="_blank">Hanzi Writer Data / Arphic</a></small></section>`,
+  };
+}
+export function bindDashboard(core, host, save, state, redraw, drill) {
+  host.querySelectorAll('[data-lab]').forEach(
+    (b) =>
+      (b.onclick = () => {
+        const key = b.dataset.lab,
+          pool = all.filter(
+            (c) =>
+              !host.querySelector('#hlab-deck').value ||
+              host.querySelector('#hlab-deck').value === c.deckId,
+          );
+        if (key === 'weak') {
+          const items = state.weak.filter((c) => (score(record(core, c.hz), 'write') ?? 0) < 80);
+          if (!items.length) {
+            drill(state.weak);
+            return;
+          }
+          quiz(core, host, save, items.slice(0, 5), 'ฝึกเขียนจุดอ่อน', redraw);
+          return;
+        }
+        const dict = key === 'dictate';
+        quiz(
+          core,
+          host,
+          save,
+          dict ? shuffle(pool).slice(0, 5) : key === 'due' ? state.due.slice(0, 10) : [map.get(key)],
+          dict ? '听写' : 'ทวนเขียน',
+          redraw,
+          dict ? +host.querySelector('#hlab-mode').value : -1,
+        );
+      }),
+  );
+}
+// Component labels followed by zero-based stroke boundaries. Other glyphs use individual strokes.
+const parts = {
+  明: ['日月', 4],
+  休: ['亻木', 2],
+  好: ['女子', 3],
+  林: ['木木', 4],
+  森: ['木木木', 4, 8],
+  看: ['龵目', 4],
+  你: ['亻尔', 2],
+  他: ['亻也', 2],
+  妈: ['女马', 3],
+  爸: ['父巴', 4],
+  听: ['口斤', 3],
+  想: ['相心', 9],
+  吃: ['口乞', 3],
+  喝: ['口曷', 3],
+  茶: ['艹人木', 3, 5],
+  菜: ['艹采', 3],
+  钱: ['钅戋', 5],
+  冷: ['冫令', 2],
+  安: ['宀女', 3],
+  话: ['讠舌', 2],
+  说: ['讠兑', 2],
+  请: ['讠青', 2],
+  谢: ['讠射', 2],
+  字: ['宀子', 3],
+  多: ['夕夕', 3],
+  家: ['宀豕', 3],
+  友: ['𠂇又', 2],
+  左: ['𠂇工', 2],
+  右: ['𠂇口', 2],
+};
+export function puzzle(root, h) {
+  const [names, ...cuts] = parts[h] || [
+    '',
+    ...lines(h)
+      .slice(1)
+      .map((_, i) => i + 1),
+  ];
+  const groups = cuts.length + 1;
+  const colors = ['#1565c0', '#d45616', '#00826c', '#8a4cca'];
+  const group = (i) => cuts.filter((n) => n <= i).length;
+  const tile = (j) => shape(h, (i) => (group(i) === j ? colors[j % 4] : 'transparent'));
+  let next = 0,
+    drag;
+  root.innerHTML = `<details><summary>🧩 ${names ? [...names].join(' + ') : 'แยกทีละขีด'} · เกมประกอบอักษร</summary><small>เรื่องเล่าใช้ช่วยจำ · แตะหรือลากชิ้นส่วนตามลำดับขีดเข้ากรอบ</small><div class="hlab-row"><div class="hlab-target"></div><div class="hlab-pieces"></div></div><span role="status"></span></details>`;
+  const target = root.querySelector('.hlab-target'),
+    pieces = root.querySelector('.hlab-pieces'),
+    msg = root.querySelector('[role=status]');
+  function paint() {
+    target.innerHTML = shape(h, (i) => (group(i) < next ? colors[group(i) % 4] : '#e2e8f0'));
+    target.querySelectorAll('path').forEach((p, i) => {
+      if (group(i) === next - 1)
+        p.animate?.(
+          [
+            { transform: 'translateY(200px)', opacity: 0 },
+            { transform: 'none', opacity: 1 },
+          ],
+          300,
+        );
+    });
+    pieces.innerHTML = shuffle(Array.from({ length: groups - next }, (_, i) => i + next))
+      .map(
+        (j) =>
+          `<button type="button" draggable="true" aria-label="ชิ้นส่วน ${names[j] || j + 1}" data-part="${j}">${tile(j)}${names[j] || ''}</button>`,
+      )
+      .join('');
+    if (next === groups) {
+      msg.textContent = 'ถูกต้อง · ' + h;
+      pieces.innerHTML = btn('reset', 'เล่นอีกครั้ง');
+      pieces.firstChild.onclick = () => {
+        next = 0;
+        msg.textContent = '';
+        paint();
+      };
+      return;
+    }
+    pieces.querySelectorAll('button').forEach((b) => {
+      b.onclick = () => pick(+b.dataset.part);
+      b.ondragstart = (e) => {
+        drag = +b.dataset.part;
+        e.dataTransfer.setData('text/plain', String(drag));
+      };
+    });
+  }
+  function pick(j) {
+    if (names && names[j] === names[next]) j = next;
+    if (j !== next) {
+      msg.textContent = 'ลองดูว่าขีดไหนมาก่อน';
+      return;
+    }
+    next++;
+    msg.textContent = 'ถูกแล้ว';
+    paint();
+  }
+  target.ondragover = (e) => e.preventDefault();
+  target.ondrop = (e) => {
+    e.preventDefault();
+    pick(drag);
+    drag = null;
+  };
+  paint();
+}
+const pairs = [
+  ['日目', 'ขีดด้านในหนึ่งหรือสองเส้น', [2], [2, 3]],
+  ['木本', '本 เพิ่มขีดสั้นที่โคนต้น', [], [4]],
+  ['末未', '末 ขีดบนยาว · 未 ขีดล่างยาว', [0], [1]],
+  ['人入', 'คน rén กับ เข้า rù ดูจุดที่ขีดมาบรรจบ', [0], [1]],
+  ['人八', '八 แยกออกจากกันด้านบน', [0, 1], [0, 1]],
+  ['土士', '土 ดิน ขีดล่างยาว · 士 นักรบ ขีดบนยาว', [2], [0]],
+  ['大太', '太 เพิ่มจุดด้านล่าง', [], [3]],
+  ['太犬', '犬 สุนัข จุดอยู่บนขวา', [3], [3]],
+  ['千干', '千 พัน เริ่มด้วยเส้นปัด · 干 แห้ง เริ่มด้วยเส้นนอน', [0], [0]],
+  ['干于', '于 มีตะขอท้ายขีดตั้ง', [2], [2]],
+];
+const extra = {
+  本: 'běn · ต้นกำเนิด',
+  末: 'mò · ปลาย',
+  未: 'wèi · ยังไม่',
+  入: 'rù · เข้า',
+  土: 'tǔ · ดิน',
+  士: 'shì · นักรบ',
+  犬: 'quǎn · สุนัข',
+  千: 'qiān · พัน',
+  干: 'gān · แห้ง',
+  于: 'yú · ที่',
+};
+export function contrast(core, host, save) {
+  const root = host.querySelector('.hlab-contrast');
+  function play(n) {
+    const [pair, tip, ...marks] = pairs[n],
+      target = shuffle(pair)[0];
+    const item = (h) =>
+      map.get(h) || { hz: h, py: extra[h].split(' · ')[0], th: extra[h].split(' · ')[1], ex: h };
+    root.innerHTML = `<div class="hlab-row"><b>เลือกตัวที่ตรงกับ ${item(target).py} · ${item(target).th}</b>${shuffle(
+      pair,
+    )
+      .map((h) => btn(h, h))
+      .join('')}${btn('more', 'เปลี่ยนคู่')}</div><div class="hlab-result"></div>`;
+    root.querySelectorAll('button').forEach(
+      (b) =>
+        (b.onclick = () => {
+          const k = b.dataset.lab;
+          if (k === 'more') {
+            play((n + 1) % pairs.length);
+            return;
+          }
+          root.querySelectorAll('button:not([data-lab=more])').forEach((el) => (el.disabled = true));
+          if (map.has(target)) save(target, 'meaning', target === k);
+          root.querySelector('.hlab-result').innerHTML =
+            `<div class="hlab-row">${[...pair].map((h, j) => shape(h, (i) => (marks[j].includes(i) ? '#e4314b' : '#22334a'))).join('')}<b>${k === target ? 'ถูกต้อง' : 'เฉลย ' + target} · ${tip}</b>${btn('pair', 'ฝึกคัดทั้งคู่', true)}</div>`;
+          root.querySelector('[data-lab=pair]').onclick = () =>
+            exercise(
+              core,
+              modal(host),
+              (h, ...args) => {
+                if (map.has(h)) save(h, ...args);
+              },
+              [...pair].map((h) => ({ c: item(h), stage: 0, m: 1 })),
+              'คัดเปรียบเทียบ',
+            );
+        }),
+    );
+  }
+  play(0);
+}

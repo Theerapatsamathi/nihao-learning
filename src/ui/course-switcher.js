@@ -25,13 +25,13 @@ export const COURSE_BRAND_META = {
 const NON_MANDARIN_HIDDEN_TABS = new Set([
   'month1', 'plan', 'china-superapp', 'beijing', 'chart', 'tutor', 'china-immersive-hub',
   'analytics', 'initials', 'finals', 'tones', 'combiner', 'srs', 'speed', 'practice',
-  'level2', 'writing', 'profile', 'ai-flagship-studio', 'panda-retention',
+  'level2', 'writing', 'hanzi-master', 'ai-flagship-studio', 'panda-retention',
   'viral-chinese-lab', 'china-fun-hub', 'vibe-focus-studio', 'arcade-rpg-hub', 'motivation'
 ]);
 const NON_MANDARIN_REDIRECT_TABS = new Set([
   'month1', 'plan', 'china-superapp', 'beijing', 'chart', 'tutor', 'china-immersive-hub',
   'analytics', 'initials', 'finals', 'tones', 'combiner', 'srs', 'speed', 'practice',
-  'level2', 'writing', 'profile', 'ai-flagship-studio', 'panda-retention',
+  'level2', 'writing', 'hanzi-master', 'ai-flagship-studio', 'panda-retention',
   'viral-chinese-lab', 'china-fun-hub', 'vibe-focus-studio', 'arcade-rpg-hub', 'motivation'
 ]);
 
@@ -110,36 +110,6 @@ function syncCourseNavigation(courseId) {
   ].forEach((selector) => {
     document.querySelectorAll(selector).forEach((el) => { el.style.display = nonZh ? 'none' : ''; });
   });
-
-  // Update Mobile Bottom Nav items dynamically so English & Japanese never show Mandarin-only shortcuts
-  const uxBnav = document.getElementById('ux-bottom-nav');
-  if (uxBnav) {
-    const mobileMap = nonZh
-      ? [
-          { tab: 'today', icon: '🏠', label: en ? 'Home' : 'หน้าแรก' },
-          { tab: 'lesson-path', icon: '🗺️', label: en ? 'Path' : 'บทเรียน' },
-          { tab: 'speak-studio', icon: '🎙️', label: en ? 'Speak' : 'ฝึกพูด' },
-          { tab: 'games-reading', icon: '🎬', label: en ? 'Media' : 'ซับคลิป' },
-          { tab: 'vocab', icon: '📚', label: en ? 'Vocab' : 'คลังศัพท์' }
-        ]
-      : [
-          { tab: 'today', icon: '🏠', label: 'วันนี้' },
-          { tab: 'month1', icon: '🗺️', label: 'บทเรียน' },
-          { tab: 'speak-studio', icon: '🎙️', label: 'พูด AI' },
-          { tab: 'china-superapp', icon: '📱', label: 'แอปจีน' },
-          { tab: 'vocab', icon: '📚', label: 'คลังศัพท์' }
-        ];
-    const btns = uxBnav.querySelectorAll('.ux-bnav-btn');
-    btns.forEach((b, idx) => {
-      const cfg = mobileMap[idx];
-      if (!cfg) return;
-      b.dataset.bnavTab = cfg.tab;
-      const ico = b.querySelector('.ux-bnav-ico');
-      const lbl = b.querySelector('.ux-bnav-lbl');
-      if (ico) ico.textContent = cfg.icon;
-      if (lbl) lbl.textContent = cfg.label;
-    });
-  }
 
   const fallbackMnav = document.getElementById('nihao-mobile-nav');
   if (fallbackMnav) {

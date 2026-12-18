@@ -117,19 +117,21 @@ export async function verifyFirebaseIdToken(idToken) {
 
 // ---- Cloud Firestore REST helpers ----
 
-export async function firestoreGet(collection, docId) {
+export async function firestoreGet(collection, docId, {strict=false}={}) {
   const project = getProjectId();
-  if (!project) return null;
+  if (!project) { if(strict)throw new Error('Firestore unavailable'); return null; }
   const token = await getGcpAccessToken();
-  if (!token) return null;
+  if (!token) { if(strict)throw new Error('Firestore unavailable'); return null; }
   const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(project)}/databases/(default)/documents/${encodeURIComponent(collection)}/${encodeURIComponent(docId)}`;
   try {
     const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(3000) });
-    if (!res.ok) return null;
+    if (res.status===404) return null;
+    if (!res.ok) { if(strict)throw new Error('Firestore read failed'); return null; }
     const doc = await res.json();
     const jsonStr = doc?.fields?.payload?.stringValue;
     return jsonStr ? JSON.parse(jsonStr) : null;
-  } catch {
+  } catch(error) {
+    if(strict)throw error;
     return null;
   }
 }

@@ -4,6 +4,7 @@ import { initQuickDictionary } from './quick-dict.js';
 import { applyBeginnerMode, renderGuidedRunner, renderExamOnlyRunner } from './guided-session.js';
 import { renderMonth1Tab } from './views.js';
 import { renderCopybookTab } from './copybook.js';
+import { renderHanziMasterTab } from './hanzi-master.js';
 import { renderTodayDashboard } from './today-dashboard.js';
 import { renderAnalyticsTab } from './analytics-view.js';
 import { renderBeijingTab } from './beijing-view.js';
@@ -71,6 +72,21 @@ if (core) {
     sectionTitle: '🏠 หน้าแรกวันนี้',
     render(host) {
       renderBeijingTab(core, host);
+    }
+  });
+
+  core.registerTab({
+    id: 'hanzi-master',
+    label: 'จำอักษรจีนเน้นๆ',
+    title: '🀄 ฝึกจำตัวอักษรจีนแบบเน้นๆ (Hanzi Mastery Bootcamp)',
+    desc: 'เริ่มจำ 80 ตัวอักษรจีนพื้นฐานแบบเป็นระบบ: เรียนทีละ 5 ตัวพร้อมภาพจำ + ลากขีดจำมือ + ควิซสลับท่าวนซ้ำตัวผิด + แฟลชการ์ด FSRS และแยกแยะตัวคล้าย',
+    emoji: '🀄',
+    iconClass: 'icon-red',
+    badge: '80 ตัว',
+    section: 'write-studio',
+    sectionTitle: '✍️ สมุดคัด & ลำดับขีด',
+    render(host) {
+      renderHanziMasterTab(core, host);
     }
   });
 

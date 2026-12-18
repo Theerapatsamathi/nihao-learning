@@ -23,11 +23,15 @@ import {
   verifyFirebaseIdToken
 } from './gcp-services.mjs';
 import { getLanguageAdapter, listLanguageAdapters } from '../src/languages/registry.js';
+import {createWindwardAuthority} from './windward-authority.mjs';
+import {createWindwardFirestoreStore} from './windward-store.mjs';
+import {createWindwardOnlineHttp} from './windward-http.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const DIST_DIR = path.join(ROOT, 'dist');
 const PORT = Number(process.env.PORT || 8080);
+const windwardOnlineHttp=createWindwardOnlineHttp({authority:createWindwardAuthority({store:createWindwardFirestoreStore()}),verifyToken:verifyFirebaseIdToken,projectId:getProjectId(),readBody:readJsonBody,respond:sendJson});
 
 const MODEL_CANDIDATES = [
   process.env.GEMINI_MODEL,
@@ -298,6 +302,7 @@ function serveStatic(req, res, pathname) {
 
 async function handleApi(req, res, urlObj) {
   const p = urlObj.pathname;
+  if(p==='/api/windward/character')return windwardOnlineHttp(req,res);
   const authInfo = await resolveClientUser(req);
   const userId = authInfo.userId;
 
@@ -305,6 +310,7 @@ async function handleApi(req, res, urlObj) {
     return sendJson(res, 200, {
       ok: true,
       runtime: 'gcp-cloud-run',
+      windwardOnline: {schema:1,storage:'firestore-cas',release:process.env.WINDWARD_RELEASE||'development'},
       aiConfigured: isAiConfigured(),
       verifiedAuth: authInfo.verified,
       gcsCache: Boolean(getCacheBucket())
@@ -387,12 +393,16 @@ async function handleApi(req, res, urlObj) {
   }
 
   if (p === '/api/me/progress') {
-    const safeDocId = sanitizeDocId(userId);
+    const progressToken=String(req.headers.authorization||'').match(/^Bearer ([^\s]+)$/i)?.[1];
+    const progressUser=progressToken?await verifyFirebaseIdToken(progressToken):null;
+    if(!progressUser?.uid)return sendJson(res,401,{ok:false,error:'กรุณาเข้าสู่ระบบด้วย Firebase ก่อนซิงก์ข้อมูล'});
+    const progressUserId=`fb:${progressUser.uid}`,safeDocId = sanitizeDocId(progressUserId);
     if (req.method === 'GET') {
-      const rec = (await firestoreGet('nihao_progress', safeDocId)) || progressStore.get(userId) || null;
+      let remote;try{remote=await firestoreGet('nihao_progress', safeDocId,{strict:true});}catch{return sendJson(res,503,{ok:false,error:'อ่านฐานข้อมูลไม่ได้ ยังไม่เปลี่ยนข้อมูลในอุปกรณ์'});}
+      const rec = remote || progressStore.get(progressUserId) || null;
       return sendJson(res, 200, {
         ok: true,
-        user: { id: userId, email: authInfo.email || '', fullName: authInfo.name || 'Learner', verified: authInfo.verified },
+        user: { id: progressUserId, email: progressUser.email || '', fullName: progressUser.name || 'Learner', verified: true },
         progress: rec ? rec.progress : null,
         updatedAt: rec ? rec.updatedAt : null
       });
@@ -402,8 +412,9 @@ async function handleApi(req, res, urlObj) {
       const progress = body.progress && typeof body.progress === 'object' ? body.progress : body;
       const updatedAt = new Date().toISOString();
       const rec = { progress, updatedAt };
-      progressStore.set(userId, rec);
-      await firestoreSet('nihao_progress', safeDocId, rec);
+      const stored=await firestoreSet('nihao_progress', safeDocId, rec);
+      if(!stored)return sendJson(res,503,{ok:false,error:'บันทึกฐานข้อมูลไม่สำเร็จ เก็บข้อมูลในอุปกรณ์ไว้รอซิงก์ใหม่'});
+      progressStore.set(progressUserId, rec);
       return sendJson(res, 200, { ok: true, updatedAt });
     }
     return sendJson(res, 405, { ok: false, error: 'Method not allowed' });

@@ -717,11 +717,14 @@ export function renderGuidedRunner(core, host, onDone, opts = {}) {
     ...session.toneFocus.slice(0, 3).map((t) => t.hz),
     ...session.speakItems.slice(0, 3).map((s) => s.hz)
   ]);
-  let step = 0; // 0: closed-book warmup recall, 1: tone pairs, 2: speak 5 + mic practice, 3: 95% mastery exam
-  const checkedWarmup = new Set();
-  const listenedTones = new Set();
-  const checkedTones = new Set();
-  const checkedSpeak = new Set();
+  const signature = JSON.stringify([session.warmup, session.toneFocus, session.speakItems].map(items => items.map(item => item.hz)));
+  const savedDraft = core.getExt('month1')?.guidedDraft;
+  const draft = savedDraft?.day === day && savedDraft.signature === signature ? savedDraft : null;
+  let step = Number.isInteger(draft?.step) && draft.step >= 0 && draft.step <= 3 ? draft.step : 0;
+  const checkedWarmup = new Set(draft?.checkedWarmup || []);
+  const listenedTones = new Set(draft?.listenedTones || []);
+  const checkedTones = new Set(draft?.checkedTones || []);
+  const checkedSpeak = new Set(draft?.checkedSpeak || []);
   const speakPracticeFeedback = {};
   let activePracticeMic = null;
   let charPyMap = null;
@@ -749,6 +752,13 @@ export function renderGuidedRunner(core, host, onDone, opts = {}) {
   };
 
   const draw = () => {
+    const checkpoint = {
+      day, signature, step, checkedWarmup: [...checkedWarmup], listenedTones: [...listenedTones],
+      checkedTones: [...checkedTones], checkedSpeak: [...checkedSpeak]
+    };
+    if (JSON.stringify(core.getExt('month1')?.guidedDraft) !== JSON.stringify(checkpoint)) {
+      core.setExt('month1', { guidedDraft: checkpoint });
+    }
     if (step === 0) {
       const allDone = checkedWarmup.size >= session.warmup.length;
       const pyNote = session.day <= 14
@@ -982,6 +992,7 @@ export function renderGuidedRunner(core, host, onDone, opts = {}) {
           renderGuidedRunner(core, host, onDone, { targetDay: nextDay });
         },
         onRestudy: () => {
+          core.setExt('month1', { guidedDraft: null });
           // Send learner back to study phase with refreshed mistakes in Step 1!
           renderGuidedRunner(core, host, onDone, { targetDay: session.day });
         },

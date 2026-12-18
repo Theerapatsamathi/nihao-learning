@@ -1,0 +1,180 @@
+.m1-world {
+  --world-image: url('/lofi/scholar-study.jpg');
+  --world-glow: #f9cf90;
+  display: grid;
+  align-content: end;
+  min-height: 12rem;
+  padding: clamp(1rem, 4vw, 2rem);
+  margin-bottom: 1rem;
+  border: 1px solid color-mix(in srgb, var(--world-glow), transparent 40%);
+  border-radius: 1.25rem;
+  color: #fff;
+  background: linear-gradient(90deg, #101823f5 0%, #101823dc 40%, #10182338 100%), var(--world-image) center / cover, #101823;
+}
+.m1-world[data-world="garden"] {
+  --world-image: url('/lofi/westlake-sunset.jpg');
+  --world-glow: #a8eed1;
+}
+.m1-world[data-world="lantern"] {
+  --world-image: url('/lofi/chongqing-glow.jpg');
+  --world-glow: #ffad92;
+}
+.m1-world[data-world="skyline"] {
+  --world-image: url('/lofi/shanghai-bund.jpg');
+  --world-glow: #c6baff;
+}
+.m1-world h2 { margin: .25rem 0 .6rem; color: #fff; font-size: clamp(1.75rem, 5vw, 2.75rem); }
+.m1-world p, .m1-world small { margin: 0; color: var(--world-glow); font-weight: 700; }
+.m1-world progress { width: min(100%, 17rem); margin-bottom: .35rem; accent-color: var(--world-glow); }
+.m1-today .ux-primary-cta:focus-visible,
+.m1-today .airport-session :is(button, input):focus-visible { outline: 3px solid var(--accent, #3979ff); outline-offset: 3px; }
+.m1-today .airport-session input { display: block; width: 100%; min-height: 3rem; font-size: 1rem; }
+
+.m1-review-mission {
+  margin-bottom: 1rem;
+  border-inline-start: 4px solid var(--learning-trim, #258779);
+  background: linear-gradient(115deg, color-mix(in srgb, var(--learning-trim, #258779), transparent 86%), transparent), var(--sys-bg-2, Canvas);
+}
+.m1-review-mission h2 { margin: .35rem 0; }
+.m1-review-mission button { min-height: 44px; }
+.m1-mission-progress {
+  width: 100%;
+  height: .65rem;
+  margin-block: .75rem .25rem;
+  accent-color: var(--learning-trim, #258779);
+}
+
+.m1-airport-map {
+  --map-accent: #a9f4da;
+  display: grid;
+  gap: .75rem;
+  margin-bottom: 1rem;
+  padding: clamp(1rem, 4vw, 1.75rem);
+  border-color: #4e7886;
+  border-radius: 1.25rem;
+  color: #f0f7fa;
+  background: radial-gradient(ellipse at 100% 0%, #255869, transparent 70%), #122737;
+}
+.m1-airport-map h2 { margin: 0; color: inherit; font-size: clamp(1.5rem, 5vw, 2.3rem); }
+.m1-airport-map p { margin: 0; }
+.m1-airport-map small { color: var(--map-accent); }
+.m1-airport-route {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .5rem;
+  margin: .25rem 0;
+  padding: 0;
+  list-style: none;
+}
+.m1-airport-route li {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: .45rem;
+  padding: .65rem .3rem;
+  border: 1px solid #61808a;
+  border-radius: .75rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.m1-airport-route li[aria-current="step"] { border-color: var(--map-accent); background: #1c4451; }
+.m1-airport-route li > span:first-child {
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--map-accent);
+  color: #122737;
+  font-weight: 800;
+}
+.m1-airport-route li small { display: block; }
+.m1-airport-map-actions { display: flex; gap: .65rem; flex-wrap: wrap; align-items: center; }
+.m1-airport-map-actions button { min-height: 44px; }
+.m1-airport-stamp {
+  display: inline-block;
+  justify-self: start;
+  padding: .4rem .75rem;
+  border: 2px dashed currentColor;
+  border-radius: .55rem;
+  color: #245c4a;
+  background: #dbfaec;
+  font-weight: 800;
+}
+.m1-world .m1-airport-stamp { margin: .35rem 0; }
+.m1-world .m1-world-play { justify-self: start; min-height: 44px; margin-block: .25rem .6rem; }
+
+.m1-city-map {
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1rem, 4vw, 2rem);
+  margin-bottom: 1rem;
+  border-radius: 1.25rem;
+  color: #fff8e8;
+  background: linear-gradient(105deg, #191225f5 12%, #251631bd 65%, #25163190), url('/lofi/chongqing-glow.jpg') center / cover, #191225;
+}
+.m1-city-map h2 { margin: .25rem 0; font-size: clamp(1.6rem, 5vw, 2.6rem); color: inherit; }
+.m1-city-map p { margin: 0; }
+.m1-city-map small { color: #ffdca2; font-size: .875rem; }
+.m1-city-stops {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  list-style: none;
+  gap: .75rem;
+  margin: 0;
+  padding: 0;
+}
+.m1-city-stops li {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: .45rem;
+  padding: .8rem;
+  border: 1px solid #b7a5c3;
+  border-radius: .85rem;
+  background: #211a31f0;
+}
+.m1-city-stops li[data-market-state="open"] { border-color: #ffda9a; }
+.m1-city-stops li[data-market-state="complete"] {
+  border-color: #ffcd74;
+  background: radial-gradient(ellipse at top right, #83522a, transparent 85%), #392032;
+}
+.m1-city-stops button { min-height: 44px; }
+.m1-market-session { border-inline-start: 4px solid #bb7b26; }
+.m1-market-npc { margin: .5rem 0; font-weight: 700; }
+.m1-market-postcard {
+  display: inline-block;
+  justify-self: start;
+  padding: .45rem .75rem;
+  margin: .35rem 0;
+  border: 2px dashed currentColor;
+  border-radius: .5rem;
+  background: #ffe9b9;
+  color: #6d390d;
+  font-weight: 800;
+}
+
+:root[data-learning-world="study"] { --learning-trim: #b7833d; }
+:root[data-learning-world="garden"] { --learning-trim: #258779; }
+:root[data-learning-world="lantern"] { --learning-trim: #c45a43; }
+:root[data-learning-world="skyline"] { --learning-trim: #7961c7; }
+:root[data-learning-world] :is(#tab-lesson-path, #tab-vocab, #tab-profile) .card-panel,
+:root[data-learning-world] .m1-today :is(.airport-session, .m1-runner, .ux-focus-hero) {
+  box-shadow: inset 0 3px color-mix(in srgb, var(--learning-trim), transparent 25%);
+}
+:root[data-learning-world] .ux-bnav-btn.active {
+  box-shadow: inset 0 -3px var(--learning-trim);
+}
+
+body:has(:is(input:not([type]), input[type="text"], input[type="search"], input[type="email"], textarea, [contenteditable="true"]):focus) .ux-bottom-nav {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .m1-today .ux-focus-hero :is(button, .m1-chip),
+  .m1-today .airport-session button { min-height: 44px; }
+  .m1-today .ux-focus-hero .ux-primary-cta { flex-basis: 100%; }
+  .m1-today .m1-dialogue-form button[type="submit"],
+  .m1-today .airport-session [data-next] { flex-basis: 100%; }
+  .m1-world { min-height: 10rem; }
+}

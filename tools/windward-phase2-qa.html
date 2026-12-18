@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Windward Phase 2 · Local QA</title>
+<body style="margin:0"><main id="game"></main>
+<script type="module">
+import {openWindwardAdventure} from '../src/features/month1/windward-adventure.js';
+const key='windward-phase2-qa-v1';
+const seed={region:'forest',mailQuest:{stage:5,completedAt:1,companion:'lumi'},regionCleared:{forest:true},
+  coins:70,rpg:{xp:100,materials:5,owned:['traveller-stick','branch-blade','moss-charm','echo-blade'],equipped:{weapon:'echo-blade',charm:'moss-charm'},chapter:{accepted:true,completed:true,scouts:['rpg-scout-a','rpg-scout-b']}}};
+const data={windward:JSON.parse(localStorage.getItem(key)||'null')||seed,month1:{},'english-vocab':{}};
+const core={activeCourse:'en',getExt:name=>data[name]||{},getActiveCourseData:()=>({}),
+  setExt(name,value){data[name]={...data[name],...value};if(name==='windward')localStorage.setItem(key,JSON.stringify(value));},
+  addXp(){},speak(text){let status=document.querySelector('[data-qa-speech]');if(!status){status=document.createElement('p');status.dataset.qaSpeech='true';status.setAttribute('role','status');document.querySelector('[data-panel-body]').append(status);}status.textContent='เสียงจำลองสำหรับ QA: '+text;},stopSpeech(){}};
+openWindwardAdventure(core,document.querySelector('#game'),()=>{document.querySelector('#game').textContent='จบ QA แล้ว';});
+</script></body></html>

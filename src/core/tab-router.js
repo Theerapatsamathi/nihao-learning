@@ -4,6 +4,9 @@ export function createTabRouter({
   loadWritingCharacter, renderProfilePage, renderSrsPage, renderSpeedGame,
   renderLevel2Page, renderTutorPage, renderMockExamPage, renderVocab
 }) {
+  let activeTransition = null;
+  let pendingTab = null;
+  let requestId = 0;
   return function switchTab(tabId) {
     if (!tabId) return;
     // The legacy Month 1 / plan panels are Mandarin-only. Keep English
@@ -11,6 +14,8 @@ export function createTabRouter({
     if (state.progress?.activeCourse === 'en' && (tabId === 'month1' || tabId === 'plan')) {
       tabId = 'today';
     }
+    if (pendingTab === tabId) return;
+    const currentRequest = ++requestId;
     const prevTab = state.activeTab;
     if (prevTab === 'vocab' && tabId !== 'vocab') {
       stopVocabAutoPlay(); stopVocabGameTimers(); stopVocabPodcast();
@@ -20,6 +25,8 @@ export function createTabRouter({
     }
 
     const applySwitch = () => {
+      if (currentRequest !== requestId) return;
+      pendingTab = null;
       state.activeTab = tabId;
       document.querySelectorAll('.nav-link').forEach((btn) => {
         const active = btn.dataset.tab === tabId;
@@ -59,12 +66,19 @@ export function createTabRouter({
       document.visibilityState === 'visible'
     ) {
       try {
-        document.startViewTransition(() => applySwitch());
+        activeTransition?.skipTransition?.();
+        pendingTab = tabId;
+        activeTransition = document.startViewTransition(() => applySwitch());
+        // ready rejects when a newer navigation intentionally skips a transition.
+        activeTransition.ready?.catch(() => {});
+        activeTransition.finished?.catch(() => {});
         return;
       } catch {
+        pendingTab = null;
         // Fallback synchronously if browser rejects concurrent transition
       }
     }
+    activeTransition?.skipTransition?.();
     applySwitch();
   };
 }

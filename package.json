@@ -10,6 +10,8 @@
     "test": "node --test",
     "smoke:prod": "node tools/production-smoke.mjs",
     "qa:content": "node tools/content-quality.mjs",
+    "docs:sync": "node tools/sync-obsidian.mjs",
+    "docs:lint": "node tools/lint-obsidian.mjs",
     "preview": "vite preview",
     "dev:local": "node tools/server.cjs",
     "start:gcp": "node gcp/server.mjs"

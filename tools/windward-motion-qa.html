@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Windward motion QA</title>
+<style>body{margin:20px;background:#edf2ec;font:16px system-ui}main{max-width:1100px;margin:auto}output{display:block;white-space:pre-wrap;padding:12px}button{padding:10px}canvas{display:block}</style>
+<main><button id="benchmark">ทดสอบการเดิน 8 วินาที</button><output id="result">พร้อมทดสอบ</output><div id="game"></div></main>
+<script type="module">
+import {openWindwardAdventure} from '../src/features/month1/windward-adventure.js';
+import {getWindwardTerrainStats} from '../src/features/month1/windward-terrain.js';
+const key='windward-motion-qa',saved=JSON.parse(localStorage.getItem(key)||'{}');
+const data={windward:{...saved,randomEncounters:false},month1:{},'english-vocab':{}};
+let writes=0;
+const core={activeCourse:'en',getExt:name=>data[name]||{},getActiveCourseData:()=>({}),setExt(name,value){data[name]={...data[name],...value};if(name==='windward'){writes++;localStorage.setItem(key,JSON.stringify(value));}},addXp(){},speak(text){const panel=document.querySelector('[data-panel-body]');if(!panel)return;let output=panel.querySelector('[data-qa-speech]');if(!output){output=document.createElement('p');output.dataset.qaSpeech='true';panel.append(output);}output.textContent='เสียงจำลองสำหรับ QA: '+text;},stopSpeech(){}};
+openWindwardAdventure(core,document.querySelector('#game'),()=>{});
+const screen=document.querySelector('.ww-campaign'),result=document.querySelector('#result');
+const syncTest=document.createElement('button');syncTest.style.cssText='position:absolute;left:14px;top:14px;z-index:3';syncTest.textContent='ทดสอบ Today refresh';screen.append(syncTest);
+syncTest.onclick=async()=>{
+ const {renderTodayDashboard}=await import('../src/features/month1/today-dashboard.js');
+ for(let i=0;i<5;i++)renderTodayDashboard(core,document.querySelector('#game'));
+ syncTest.textContent=screen.isConnected&&screen.dataset.sessionActive==='true'?'ผ่าน: เกมยังอยู่หลัง Today refresh 5 ครั้ง':'ไม่ผ่าน';
+};
+document.querySelector('#benchmark').onclick=()=>{
+ const button=document.querySelector('#benchmark');button.disabled=true;screen.focus();result.textContent='กำลังทดสอบ';
+ const samples=[],sequences=[['d'],['w'],['a'],['s'],['w','d'],['w','a'],['s','a'],['s','d']];
+ let start=0,last=0,active=[],segment=-1;const initialWrites=writes;
+ const release=()=>{for(const key of active)window.dispatchEvent(new KeyboardEvent('keyup',{key,bubbles:true}));active=[];};
+ const frame=now=>{
+  if(!start){start=now;last=now;}else samples.push(now-last);last=now;
+  if(now-start>=8000){release();setTimeout(()=>{
+   const sorted=[...samples].sort((a,b)=>a-b),sum=samples.reduce((a,b)=>a+b,0);
+   result.textContent=JSON.stringify({status:'ทดสอบเสร็จแล้ว',frames:samples.length,fps:+(samples.length*1000/sum).toFixed(1),medianMs:+sorted[Math.floor(sorted.length*.5)].toFixed(2),p95Ms:+sorted[Math.floor(sorted.length*.95)].toFixed(2),framesOver25ms:samples.filter(x=>x>25).length,terrain:getWindwardTerrainStats(document.querySelector('canvas')),saveWrites:writes-initialWrites,position:{x:data.windward.x,z:data.windward.z}},null,2);button.disabled=false;
+  },250);return;}
+  const next=Math.floor((now-start)/1000);if(next!==segment){release();segment=next;active=sequences[next];for(const key of active)screen.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));}
+  requestAnimationFrame(frame);
+ };requestAnimationFrame(frame);
+};
+</script></html>

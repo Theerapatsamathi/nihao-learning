@@ -1,0 +1,216 @@
+{
+  "nodes": [
+    {
+      "id": "grp-frontend",
+      "type": "group",
+      "x": -620,
+      "y": -380,
+      "width": 760,
+      "height": 420,
+      "color": "4",
+      "label": "🌐 Frontend SPA (Vite 8 + Vanilla ESM)"
+    },
+    {
+      "id": "grp-features",
+      "type": "group",
+      "x": -620,
+      "y": 100,
+      "width": 1220,
+      "height": 340,
+      "color": "5",
+      "label": "🎯 Product & Feature Modules (src/features/*)"
+    },
+    {
+      "id": "grp-backend",
+      "type": "group",
+      "x": 220,
+      "y": -380,
+      "width": 520,
+      "height": 420,
+      "color": "6",
+      "label": "☁️ Cloud Backend & Infrastructure"
+    },
+    {
+      "id": "grp-mgmt",
+      "type": "group",
+      "x": 660,
+      "y": 100,
+      "width": 360,
+      "height": 340,
+      "color": "1",
+      "label": "📋 Management & QA"
+    },
+    {
+      "id": "node-moc",
+      "type": "file",
+      "file": "00-Home/🏠 Nihao Learning MOC.md",
+      "x": -580,
+      "y": -320,
+      "width": 320,
+      "height": 140,
+      "color": "2"
+    },
+    {
+      "id": "node-arch",
+      "type": "file",
+      "file": "01-Architecture/🏗️ System Architecture.md",
+      "x": -220,
+      "y": -320,
+      "width": 320,
+      "height": 140
+    },
+    {
+      "id": "node-core",
+      "type": "file",
+      "file": "01-Architecture/⚙️ Core Engine & Modules.md",
+      "x": -580,
+      "y": -140,
+      "width": 320,
+      "height": 140
+    },
+    {
+      "id": "node-lang",
+      "type": "file",
+      "file": "01-Architecture/🌐 Multi-Language System.md",
+      "x": -220,
+      "y": -140,
+      "width": 320,
+      "height": 140
+    },
+    {
+      "id": "node-month1",
+      "type": "file",
+      "file": "02-Features/🌱 Month-1 & Today Hub.md",
+      "x": -580,
+      "y": 160,
+      "width": 220,
+      "height": 240
+    },
+    {
+      "id": "node-windward",
+      "type": "file",
+      "file": "02-Features/🧭 Windward Adventure RPG.md",
+      "x": -340,
+      "y": 160,
+      "width": 220,
+      "height": 240
+    },
+    {
+      "id": "node-speak",
+      "type": "file",
+      "file": "02-Features/🎙️ Speak Studio & Lesson Path.md",
+      "x": -100,
+      "y": 160,
+      "width": 220,
+      "height": 240
+    },
+    {
+      "id": "node-arena",
+      "type": "file",
+      "file": "02-Features/⚔️ Arena, Games & Motivation.md",
+      "x": 140,
+      "y": 160,
+      "width": 220,
+      "height": 240
+    },
+    {
+      "id": "node-platform",
+      "type": "file",
+      "file": "02-Features/🧩 Platform & Learning OS.md",
+      "x": 380,
+      "y": 160,
+      "width": 200,
+      "height": 240
+    },
+    {
+      "id": "node-cloud",
+      "type": "file",
+      "file": "03-Infrastructure/☁️ Backend & Cloud Stack.md",
+      "x": 260,
+      "y": -320,
+      "width": 440,
+      "height": 150
+    },
+    {
+      "id": "node-api",
+      "type": "file",
+      "file": "03-Infrastructure/🔌 API Endpoints Reference.md",
+      "x": 260,
+      "y": -130,
+      "width": 440,
+      "height": 140
+    },
+    {
+      "id": "node-tests",
+      "type": "file",
+      "file": "03-Infrastructure/🧪 Testing, QA & Tools.md",
+      "x": 690,
+      "y": 150,
+      "width": 300,
+      "height": 120
+    },
+    {
+      "id": "node-roadmap",
+      "type": "file",
+      "file": "04-Management/🗺️ Product Roadmap.md",
+      "x": 690,
+      "y": 295,
+      "width": 300,
+      "height": 120
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge-1",
+      "fromNode": "node-moc",
+      "fromSide": "right",
+      "toNode": "node-arch",
+      "toSide": "left"
+    },
+    {
+      "id": "edge-2",
+      "fromNode": "node-arch",
+      "fromSide": "bottom",
+      "toNode": "node-core",
+      "toSide": "top"
+    },
+    {
+      "id": "edge-3",
+      "fromNode": "node-arch",
+      "fromSide": "bottom",
+      "toNode": "node-lang",
+      "toSide": "top"
+    },
+    {
+      "id": "edge-4",
+      "fromNode": "node-arch",
+      "fromSide": "right",
+      "toNode": "node-cloud",
+      "toSide": "left",
+      "label": "HTTPS /api/*"
+    },
+    {
+      "id": "edge-5",
+      "fromNode": "node-cloud",
+      "fromSide": "bottom",
+      "toNode": "node-api",
+      "toSide": "top"
+    },
+    {
+      "id": "edge-6",
+      "fromNode": "node-core",
+      "fromSide": "bottom",
+      "toNode": "grp-features",
+      "toSide": "top",
+      "label": "coreBus + Store + FSRS"
+    },
+    {
+      "id": "edge-7",
+      "fromNode": "node-api",
+      "fromSide": "bottom",
+      "toNode": "node-arena",
+      "toSide": "top",
+      "label": "AI / Arena / Classroom"
+    }
+  ]
+}

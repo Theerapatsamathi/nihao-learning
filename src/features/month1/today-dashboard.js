@@ -1,4 +1,5 @@
 // Unified Today Dashboard (`today` tab) — Focus-First Single Primary Action + Clean Segmented Hub
+import { hasActiveWindward } from './windward-session.js';
 
 import {
   DAILY_MASTERY_PASS_PCT,
@@ -37,7 +38,8 @@ import { renderShadowing3RoundRunner, renderAudioLoopRunner, renderBedtime3MinRu
 import { getActiveWeakMemory, dismissAiWeakItem } from '../../modules/ai-memory.js';
 import { buildCourseDay, evaluateCourseMastery, computeCourseWeaknesses, getCourseMissionPack } from '../../core/course-parity.js';
 import { getCourseExamPlan } from '../../core/learning-os.js';
-import { airportDue, scenarioDue, getEnglishScenario, openEnglishDialogue, openAirportDialogue } from './airport-dialogue.js';
+import './today-world.css';
+import { airportDue, scenarioDue, getEnglishScenario, getEnglishReviewMission, openEnglishReviewMission, openEnglishDialogue, openAirportDialogue } from './airport-dialogue.js';
 import { showStartLevel, getEffectiveStartState, syncAutoAdvanceForCourse, START_ROUTES, applyStartLevelSelection } from './start-level.js';
 
 let activeHubSection = 'practice'; // 'practice' | 'realworld' | 'tools'
@@ -144,7 +146,8 @@ function renderCourseSmartSessionRunner(core, host, courseId, onExit, explicitUn
   ];
 
   const draft = saved.sessionDraft;
-  const resume = draft?.day === day && Number.isInteger(draft.idx) && draft.idx < steps.length && draft.idx > 0 && Array.isArray(draft.attempts);
+  const resume = draft?.day === day && (draft.unitIdx ?? resolvedUnitIdx) === resolvedUnitIdx &&
+    Number.isInteger(draft.idx) && draft.idx <= steps.length && draft.idx > 0 && Array.isArray(draft.attempts);
   let idx = resume ? draft.idx : 0;
   let correct = resume ? draft.correct : 0;
   let picked = null;
@@ -237,11 +240,11 @@ function renderCourseSmartSessionRunner(core, host, courseId, onExit, explicitUn
         core.playChime?.('err');
       }
       core.speak(cur.audio || (cur.kind === 'vocab' ? cur.prompt : cur.answer));
+      core.setExt('month1', { sessionDraft: { day, unitIdx: resolvedUnitIdx, idx: idx + 1, correct, attempts: [...attempts] } });
       paint();
     }));
     host.querySelector('#cs-next')?.addEventListener('click', () => {
       idx++;
-      if (idx < steps.length) core.setExt('month1', { sessionDraft: { day, idx, correct, attempts: [...attempts] } }, { save: false });
       picked = null;
       paint();
     });
@@ -260,6 +263,7 @@ async function launchCourseUnitLesson(core, courseId, unitIdx) {
 }
 
 function renderEnglishTodayDashboard(core, host) {
+  if (hasActiveWindward(core, host)) return;
   const pack = core.getActiveCourseData?.('en') || {};
   if (!(pack.vocab || []).length && typeof core.ensureCoursePackLoaded === 'function') {
     host.innerHTML = `<div class="card-panel">กำลังโหลดชุดบทเรียนภาษาอังกฤษ...</div>`;
@@ -276,9 +280,16 @@ function renderEnglishTodayDashboard(core, host) {
   const unit = (pack.units || [])[activeUnitIdx] || pack.units?.[0] || { num: 1, level: 'A1', title: 'Everyday Foundations', subtitle: 'แนะนำตัวและกิจวัตร' };
   const scenarioId = activeRoute.scenarioId || 'intro';
   const scenarioMeta = getEnglishScenario(scenarioId);
+  const airportCleared = Boolean(progress.dialogueDone?.airport);
+  const marketCleared = airportCleared && Boolean(progress.dialogueDone?.market);
+  const marketTurn = Math.max(0, Math.min(2, Number(progress.marketTurn) || 0));
+  const airportTurn = Math.max(0, Math.min(2, Number(progress.airportTurn) || 0));
+  const resumeScenario = progress.dialogueResume && getEnglishScenario(progress.dialogueResume);
+  const resumeTurn = resumeScenario && Number(progress[resumeScenario.turnKey]);
   const activeTurn = Number(progress[scenarioMeta.turnKey] || 0);
   const dialogueFinished = Boolean(progress.dialogueDone?.[scenarioId]);
   const dueItems = scenarioDue(core, scenarioId);
+  const missionCount = getEnglishReviewMission(core).length;
   const airportDueItems = scenarioId !== 'airport' ? airportDue(core) : [];
   const traps = pack.raw?.traps || [];
   const parityHtml = renderCourseParityPanel(core, 'en', pack);
@@ -303,6 +314,49 @@ function renderEnglishTodayDashboard(core, host) {
             : '▶ เริ่มฝึกสนทนาที่ทำงาน (3 รอบ)';
 
   host.innerHTML = `
+    <section class="card-panel m1-city-map" aria-labelledby="m1-city-title">
+      <header>
+        <small>แผนที่ผจญภัย · อังกฤษ</small>
+        <h2 id="m1-city-title">เมืองประตูสายลม</h2>
+        <p>${marketCleared ? 'ร้านของมีราเปิดไฟต้อนรับคุณแล้ว' : 'ผ่านจุดตรวจสนามบิน แล้วตามแสงโคมไปพบมีราที่ตลาดกลางคืน'}</p>
+      </header>
+      <ol class="m1-city-stops" aria-label="สถานที่ในเมือง">
+        <li>
+          <strong>✈ สนามบิน</strong>
+          <small>${airportCleared ? 'ผ่านจุดตรวจแล้ว' : 'ทางเข้าเมือง'}</small>
+          <button type="button" class="${airportCleared ? 'btn-secondary' : 'btn-primary'}" data-city-airport>${airportCleared ? 'กลับสนามบิน' : airportTurn ? 'ผจญภัยต่อ' : 'เริ่มผจญภัย'}</button>
+        </li>
+        <li data-market-state="${marketCleared ? 'complete' : airportCleared ? 'open' : 'locked'}">
+          <strong>🏮 ตลาดกลางคืน</strong>
+          <small>${marketCleared ? 'เปิดไฟแล้ว · ได้โปสการ์ด' : airportCleared ? 'มีรารอคุณอยู่ที่ร้าน' : 'ปลดล็อกเมื่อผ่านสนามบิน'}</small>
+          ${airportCleared ? `<button type="button" class="btn-primary" data-city-market>${marketCleared ? 'กลับไปหามีรา' : marketTurn ? `ผจญภัยต่อ · ${marketTurn + 1}/3` : 'เข้าตลาดกลางคืน'}</button>` : ''}
+        </li>
+      </ol>
+      <button type="button" class="btn-primary" data-windward-adventure>เล่น Windward · ล่าคำศัพท์และฝึกพูด</button>
+    </section>
+    <section class="card-panel m1-airport-map" aria-labelledby="m1-airport-map-title">
+      <small>แผนที่ภารกิจ · อังกฤษ</small>
+      <h2 id="m1-airport-map-title">เช็กอินที่สนามบิน</h2>
+      <p>คุยกับเจ้าหน้าที่ให้ครบ 3 ช่วง แล้วรับตราประทับสนามบิน</p>
+      <ol class="m1-airport-route" aria-label="เส้นทางเช็กอิน">
+        ${['ยื่นบอร์ดดิ้งพาส', 'บอกจุดหมาย', 'แจ้งกระเป๋า'].map((label, index) => {
+          const done = airportCleared || index < airportTurn;
+          return `<li${!done && index === airportTurn ? ' aria-current="step"' : ''}>
+            <span aria-hidden="true">${done ? '✓' : index + 1}</span>
+            <span>${label}${done ? '<small>ผ่านแล้ว</small>' : ''}</span>
+          </li>`;
+        }).join('')}
+      </ol>
+      <div class="m1-airport-map-actions">
+        <button type="button" class="btn-primary" data-open-airport-map>${airportCleared ? 'เล่นด่านสนามบินอีกครั้ง' : airportTurn ? `เล่นต่อ · ช่วง ${airportTurn + 1}/3` : 'เริ่มด่านสนามบิน'}</button>
+        ${airportCleared ? '<span class="m1-airport-stamp">✈ ตราประทับสนามบิน</span>' : ''}
+      </div>
+    </section>
+    ${missionCount ? `<section class="card-panel m1-review-mission">
+      <div><small>ภารกิจวันนี้</small><h2>ทวนวลีที่ยังติด</h2>
+        <p>ลองใช้วลีในอีกสถานการณ์ · ${missionCount} ข้อ · ประมาณ 2 นาที</p></div>
+      <button type="button" class="btn-primary" data-start-review-mission>เริ่มภารกิจ · สูงสุด ${missionCount * 5} XP</button>
+    </section>` : ''}
     <div class="card-panel m1-hero ux-focus-hero" style="background:linear-gradient(135deg,rgba(37,99,235,.13),rgba(16,185,129,.10));border-color:rgba(37,99,235,.3)">
       <div class="m1-hero-left">
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -320,7 +374,9 @@ function renderEnglishTodayDashboard(core, host) {
               : `<button type="button" class="btn-primary ux-primary-cta" data-en-primary-dialogue>${core.escapeHtml(dialogueBtnLabel)}</button>
                  <button type="button" class="btn-secondary" data-en-unit-lesson>🗺️ เข้าบทเรียน Unit ${unit.num}</button>`
           }
-          <button type="button" class="btn-secondary" data-en-start>${progress.sessionDraft?.day === day ? 'ฝึกต่อ' : 'ฝึกคำและประโยค'} · ${core.escapeHtml(unit.subtitle)}</button>
+          ${resumeTurn > 0 && resumeTurn < resumeScenario.turns.length ? `<button type="button" class="btn-secondary" data-en-resume>เรียนต่อ · ${core.escapeHtml(resumeScenario.eyebrow)} · ข้อ ${resumeTurn + 1}/${resumeScenario.turns.length}</button>` : ''}
+          <button type="button" class="btn-secondary" data-en-quick>มีแค่ 90 วิ · ลองตอบ 1 ข้อ</button>
+          <button type="button" class="btn-secondary" data-en-start>${progress.sessionDraft?.day === day && (progress.sessionDraft.unitIdx ?? activeUnitIdx) === activeUnitIdx ? 'เรียนต่อจากข้อที่บันทึกไว้' : 'ฝึกคำและประโยค'} · ${core.escapeHtml(unit.subtitle)}</button>
           ${dueItems.length ? `<button type="button" class="btn-secondary" data-review-active>🔁 ทวนวลีที่ถึงกำหนด (${dueItems.length})</button>` : ''}
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;align-items:center">
@@ -382,6 +438,39 @@ function renderEnglishTodayDashboard(core, host) {
 
   const back = () => renderEnglishTodayDashboard(core, host);
   const onAdvanceUnit = (uIdx) => launchCourseUnitLesson(core, 'en', uIdx);
+  host.querySelector('[data-windward-adventure]')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const { openWindwardAdventure } = await import('./windward-adventure.js');
+      if (button.isConnected && core.activeCourse === 'en') openWindwardAdventure(core, host, back);
+    } catch {
+      button.disabled = false;
+      core.showToast?.('เปิดเขตผจญภัยไม่ได้ ลองอีกครั้งเมื่อเชื่อมต่ออินเทอร์เน็ต');
+    }
+  });
+  const focusQuest = () => {
+    const heading = host.querySelector('.airport-session h2');
+    heading?.setAttribute('tabindex', '-1');
+    heading?.focus();
+  };
+  host.querySelectorAll('[data-open-airport-map], [data-city-airport]').forEach((button) => {
+    button.addEventListener('click', () => {
+      openAirportDialogue(core, host, back, false, onAdvanceUnit);
+      focusQuest();
+    });
+  });
+  host.querySelector('[data-city-market]')?.addEventListener('click', () => {
+    openEnglishDialogue(core, host, back, { scenarioId: 'market' });
+    focusQuest();
+  });
+  host.querySelector('[data-start-review-mission]')?.addEventListener('click', () => openEnglishReviewMission(core, host, back));
+  host.querySelector('[data-en-resume]')?.addEventListener('click', () => {
+    openEnglishDialogue(core, host, back, { scenarioId: resumeScenario.id, onAdvanceUnit });
+  });
+  host.querySelector('[data-en-quick]')?.addEventListener('click', () => {
+    openEnglishDialogue(core, host, back, { scenarioId, quick: true });
+  });
   host.querySelector('[data-en-primary-dialogue]')?.addEventListener('click', () => {
     openEnglishDialogue(core, host, back, { scenarioId, review: false, onAdvanceUnit });
   });
@@ -435,6 +524,10 @@ function renderJapaneseTodayDashboard(core, host) {
     const isKanaFocus = activeRoute.unitIdx === null;
     const activeUnitIdx = Number.isInteger(activeRoute.unitIdx) ? activeRoute.unitIdx : 0;
     const activeUnit = (pack.units || [])[activeUnitIdx] || pack.units?.[0];
+    const current = core.getExt('month1') || {};
+    const draft = current.sessionDraft;
+    const resumeSmart = draft?.day === (current.courseProgress?.ja?.day || 1) &&
+      (draft.unitIdx ?? activeUnitIdx) === activeUnitIdx;
     const first = kanaList.findIndex(k => !learnedKana.has(k.romaji));
     const start = first < 0 ? 0 : Math.floor(first / 5) * 5;
     const group = first < 0 ? [] : kanaList.slice(start, start + 5);
@@ -453,7 +546,7 @@ function renderJapaneseTodayDashboard(core, host) {
           <p class="m1-muted" style="margin:0 0 12px">${core.escapeHtml(activeRoute.heroDesc)}</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button type="button" class="btn-primary ux-primary-cta" data-kana-drill>🔊 ฟังแล้วเลือกตัวอักษร (${group.map(k => k.romaji).join('·')})</button>
-            <button type="button" class="btn-secondary" id="ja-start-smart">ฝึกคำศัพท์พื้นฐาน</button>
+            <button type="button" class="btn-secondary" id="ja-start-smart">${resumeSmart ? 'เรียนต่อจากข้อที่บันทึกไว้' : 'ฝึกคำศัพท์พื้นฐาน'}</button>
             ${learnedKana.size >= 15 ? `<button type="button" class="btn-secondary" data-ja-promote-n5>🚀 จำคานะหลักคล่องแล้ว · ขึ้นบท 1 คำช่วย は เลย</button>` : ''}
           </div>
           <div data-kana-question aria-live="polite" style="margin-top:10px"></div>
@@ -471,7 +564,7 @@ function renderJapaneseTodayDashboard(core, host) {
           <p class="m1-muted" style="margin:0 0 12px">${core.escapeHtml(activeRoute.heroDesc)}</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button type="button" class="btn-primary ux-primary-cta" data-ja-unit-lesson>▶ เริ่มเรียน${activeUnit ? `บทที่ ${activeUnit.num}` : 'บทนี้'}เลย</button>
-            <button type="button" class="btn-secondary" id="ja-start-smart">ฝึกคำและประโยค · 15 นาที</button>
+            <button type="button" class="btn-secondary" id="ja-start-smart">${resumeSmart ? 'เรียนต่อจากข้อที่บันทึกไว้' : 'ฝึกคำและประโยค · 15 นาที'}</button>
             ${group.length ? `<button type="button" class="btn-secondary" data-kana-drill>🌸 ทวนเสียงคานะ (${learnedKana.size}/46)</button>` : ''}
           </div>
           <div data-kana-question aria-live="polite" style="margin-top:10px"></div>
@@ -628,10 +721,64 @@ let activeTodaySyncUnsub = null;
 
 export function renderTodayDashboard(core, root) {
   if (!root) return;
+  if (hasActiveWindward(core, root)) return;
   activeTodaySyncUnsub?.();
   root.replaceChildren();
   const course = core.activeCourse || 'zh';
+  root.classList.add('m1-today');
+  core.emit?.('today:practice', { phase: 'view' });
+  const banner = document.createElement('section');
+  banner.className = 'm1-world';
+  banner.setAttribute('aria-label', 'ความคืบหน้าระดับผู้เรียน');
+  const worlds = [
+    { level: 15, id: 'skyline', name: 'เมืองยามค่ำ' },
+    { level: 10, id: 'lantern', name: 'เมืองโคมไฟ' },
+    { level: 5, id: 'garden', name: 'สวนริมทะเลสาบ' },
+    { level: 1, id: 'study', name: 'ห้องเรียนแรก' }
+  ];
+  const updateWorld = () => {
+    const { level, lvPct } = core.computeGameStats();
+    const index = worlds.findIndex((world) => level >= world.level);
+    const world = worlds[index] || worlds.at(-1);
+    const next = index > 0 ? worlds[index - 1] : null;
+    banner.dataset.world = world.id;
+    document.documentElement.dataset.learningWorld = world.id;
+    banner.innerHTML = `<p>ระดับผู้เรียน ${level} · ${world.name}</p>
+      <h2>เรียนวันนี้</h2>
+      <progress max="100" value="${lvPct}" aria-label="ความคืบหน้าสู่ระดับถัดไป"></progress>
+      ${course === 'en' && core.getExt('month1', 'en')?.dialogueDone?.airport ? '<span class="m1-airport-stamp">✈ ตราประทับสนามบิน</span>' : ''}
+      ${course === 'en' && core.getExt('month1', 'en')?.dialogueDone?.market ? '<span class="m1-market-postcard">🏮 โปสการ์ดตลาดกลางคืน</span>' : ''}
+      <button type="button" class="btn-primary m1-world-play" data-world-play>${course === 'en' ? 'เล่น Windward · ล่าคำศัพท์และฝึกพูด' : 'เล่นเกมผจญภัย · คอร์สอังกฤษ'}</button>
+      ${course === 'en' ? '<small>7 พื้นที่ · ผจญภัย คู่หู และทวนคำสะสม</small>' : next ? `<small>ปลดล็อกฉาก${next.name}ที่ระดับ ${next.level}</small>` : ''}`;
+  };
+  banner.addEventListener('click', async (event) => {
+    if (!event.target.closest('[data-world-play]')) return;
+    if (course !== 'en') {
+      document.querySelector('[data-ui-course="en"]')?.click();
+      return;
+    }
+    const existing = root.querySelector('.windward-game');
+    if (existing) { existing.focus(); return; }
+    if (root.dataset.windwardOpening) return;
+    root.dataset.windwardOpening = 'true';
+    try {
+      await core.ensureCoursePackLoaded?.('en');
+      const { openWindwardAdventure } = await import('./windward-adventure.js');
+      // Startup can replace the Today content while its course pack is loading.
+      // Resolve the current host after awaiting, so the first click opens the game.
+      const currentHost = root.querySelector('[data-today-content]');
+      if (root.isConnected && currentHost && core.activeCourse === 'en' && root.closest('.tab-panel')?.classList.contains('active')) {
+        if (!currentHost.querySelector('.windward-game')) openWindwardAdventure(core, currentHost, () => renderDailyContent(core, currentHost));
+        else currentHost.querySelector('.windward-game').focus();
+      }
+    } catch { core.showToast?.('เปิดเกมยังไม่สำเร็จ ลองกดอีกครั้งได้ครับ'); }
+    finally { delete root.dataset.windwardOpening; }
+  });
+  updateWorld();
+  root.append(banner);
+  const unsubscribeWorld = core.on?.('progress', updateWorld);
   const host = document.createElement('div');
+  host.dataset.todayContent = 'true';
   const unsubscribeStartLevel = showStartLevel(core, root, async (route) => {
     if (course === 'ja' && route.unitIdx === null) {
       const button = host.querySelector('[data-kana-drill], #ja-start-smart');
@@ -668,11 +815,13 @@ export function renderTodayDashboard(core, root) {
   activeTodaySyncUnsub = () => {
     unsubscribeStartLevel?.();
     unsubscribeToday?.();
+    unsubscribeWorld?.();
   };
 }
 
 function renderDailyContent(core, host) {
   if (!host) return;
+  if (hasActiveWindward(core, host)) return;
   if (core.activeCourse === 'en') return renderEnglishTodayDashboard(core, host);
   if (core.activeCourse === 'ja') return renderJapaneseTodayDashboard(core, host);
   const ext = core.getExt('month1') || {};
@@ -736,6 +885,9 @@ function renderDailyContent(core, host) {
     heroTitle = `ซ่อมจุดพลาด & สอบแก้ตัว Day ${todayDay}`;
     heroSub = `สูงสุด ${dayRec.bestPct}% — ระบบเก็บคำที่ผิดไว้ให้ทบทวนแล้ว สอบรอบนี้ให้ผ่าน ≥ ${DAILY_MASTERY_PASS_PCT}%!`;
     primaryBtnLabel = `📖 เรียนทบทวน & สอบแก้ตัว Day ${todayDay}`;
+  }
+  if (heroActionType === 'lesson' && ext.guidedDraft?.day === todayDay && !dayRec.passed) {
+    primaryBtnLabel = `เรียนต่อ · Day ${todayDay} ขั้นที่ ${ext.guidedDraft.step + 1}/4`;
   }
 
   host.innerHTML = `
@@ -829,6 +981,13 @@ function renderDailyContent(core, host) {
     ${activeHubSection === 'practice' ? `
       <div class="card-panel">
         <div class="m1-days-grid" style="grid-template-columns:repeat(auto-fit, minmax(220px, 1fr))">
+          <div class="m1-day-card">
+            <span class="m1-tag">🀄 Hanzi Bootcamp · 80 ตัว</span>
+            <div style="font-weight:700;margin:6px 0 4px">ฝึกจำตัวอักษรจีนแบบเน้นๆ</div>
+            <div class="m1-muted" style="font-size:12px;margin-bottom:10px">เรียนทีละ 5 ตัวพร้อมภาพจำ ลากขีดจำมือ ควิซวนซ้ำตัวผิด แฟลชการ์ด FSRS และแยกตัวคล้าย</div>
+            <button type="button" class="btn-primary m1-mini-btn" id="td-go-hanzi-master">🀄 เริ่มจำอักษรจีนเน้นๆ →</button>
+          </div>
+
           <div class="m1-day-card">
             <span class="m1-tag">📈 Tone Pitch Coach</span>
             <div style="font-weight:700;margin:6px 0 4px">กราฟวรรณยุกต์สด + โค้ชแก้สำเนียง</div>
@@ -1065,6 +1224,7 @@ function renderDailyContent(core, host) {
   host.querySelector('#td-go-bedtime')?.addEventListener('click', () => {
     renderBedtime3MinRunner(core, host, redrawSelf);
   });
+  host.querySelector('#td-go-hanzi-master')?.addEventListener('click', () => core.switchTab('hanzi-master'));
   host.querySelector('#td-go-copybook')?.addEventListener('click', () => core.switchTab('copybook'));
   host.querySelector('#td-go-lyrics')?.addEventListener('click', () => {
     window.__nihaoOpenReadingSub = 'importer';
