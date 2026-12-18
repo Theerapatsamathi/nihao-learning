@@ -1,6 +1,20 @@
-import { trainingDay } from './hanzi-memory.js';
-import { shuffle, dashboard, bindDashboard, mountSheet, quiz, puzzle, contrast } from './hanzi-lab.js';
-import { glyphs } from './hanzi-memory.js';
+import { preferences, upgradeSelects } from './hanzi-controls.js';
+import { lines, trainingDay } from './hanzi-memory.js';
+import {
+  exercise,
+  modal,
+  guide,
+  path,
+  svg,
+  shape,
+  shuffle,
+  dashboard,
+  bindDashboard,
+  mountSheet,
+  quiz,
+  puzzle,
+  contrast,
+} from './hanzi-lab.js';
 import './hanzi-master.css';
 import {
   HANZI_BOOTCAMP_DECKS,
@@ -23,7 +37,6 @@ import {
 } from './hanzi-master-logic.js';
 import { buildPictureBookSvg, getPictureBookMeta } from './hanzi-picture-art.js';
 import { computeNextFsrs } from '../../modules/srs-sm2.js';
-import { mountWritingCanvas } from '../../ui/writing-canvas.js';
 
 const uiState = {
   mode: 'overview', // 'overview' | 'flashcard' | 'focus' | 'copy' | 'drill' | 'confusables'
@@ -817,59 +830,26 @@ function renderConfusablesBody(core) {
   `;
 }
 
-function mountStrokeWidget(stageEl, char, mode, statusEl, onComplete) {
+function mountStrokeWidget(stageEl, h, statusEl, animate = true) {
   if (!stageEl) return;
-  if (typeof window !== 'undefined' && typeof window.HanziWriter !== 'undefined') {
-    stageEl.innerHTML = '';
-    const size = Math.min(stageEl.clientWidth || 180, 184);
-    const writer = window.HanziWriter.create(stageEl, char, {
-      charDataLoader: (h) => glyphs[h],
-      width: size,
-      height: size,
-      padding: 10,
-      showOutline: true,
-      showCharacter: mode === 'animate',
-      strokeColor: '#111827',
-      outlineColor: '#cbd5e1',
-      radicalColor: '#2563eb',
-      drawingWidth: 16,
-    });
-    if (mode === 'animate') {
-      if (statusEl) statusEl.textContent = `▶️ กำลังแสดงลำดับขีดของตัว ${char}...`;
-      writer.animateCharacter({
-        onComplete: () => {
-          if (statusEl) statusEl.textContent = `✅ ดูลำดับขีดครบแล้ว! ลองคัดลงช่องด้านล่างได้เลย`;
-        },
-      });
-    } else {
-      if (statusEl) statusEl.textContent = `✍️ ลองลากขีดตัว ${char} ตามลำดับบนกรอบได้เลย!`;
-      writer.quiz({
-        onCorrectStroke: (data) => {
-          if (statusEl)
-            statusEl.textContent = `👍 ถูกขีดที่ ${data.strokeNum + 1}! เหลืออีก ${data.strokesRemaining} ขีด`;
-        },
-        onMistake: () => {
-          if (statusEl) statusEl.textContent = `💡 ลองดูทิศทางขีดที่กะพริบสีฟ้าแล้วลากตามอีกครั้ง`;
-        },
-        onComplete: (summary) => {
-          if (statusEl) statusEl.textContent = `🎉 ลากครบทุกขีดแล้ว! (พลาด ${summary.totalMistakes} ครั้ง)`;
-          onComplete?.();
-        },
-      });
-    }
-    return;
+  const { style } = preferences(),
+    refs = lines(h, style);
+  const holder = document.createElement('div');
+  holder.style.width = '100%';
+  stageEl.replaceChildren(holder);
+  function frame(i) {
+    if (!holder.isConnected) return;
+    const paint = (j) => (j < i ? '#162945' : '#c7d1db');
+    holder.innerHTML =
+      style === 'brush' ? shape(h, paint) : svg(refs.map((p, j) => path(p, paint(j), 48)).join(''));
+    if (i < refs.length) {
+      holder.firstChild.insertAdjacentHTML('beforeend', guide(refs, i));
+      if (statusEl) statusEl.textContent = 'ขีดที่ ' + (i + 1) + ' จาก ' + refs.length;
+      setTimeout(() => frame(i + 1), 1100);
+    } else if (statusEl) statusEl.textContent = animate ? 'ครบทุกขีดแล้ว ลองเขียนตามได้เลย' : '';
   }
-
-  stageEl.innerHTML = '';
-  mountWritingCanvas(stageEl, {
-    course: 'zh',
-    gridType: 'mi',
-    guideText: char,
-    width: 176,
-    height: 176,
-  });
+  frame(animate ? 0 : refs.length);
 }
-
 export function renderHanziMasterTab(core, host) {
   if (!host) return;
   detachKeyHandler();
@@ -924,6 +904,7 @@ export function renderHanziMasterTab(core, host) {
       redraw();
     });
   if (uiState.mode === 'confusables') contrast(core, host, save);
+  upgradeSelects(host);
   // Top mode navigation
   host.querySelectorAll('[data-hm-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1058,6 +1039,7 @@ export function renderHanziMasterTab(core, host) {
 
     if (card && typeof window !== 'undefined') {
       uiState.keyHandler = (e) => {
+        if (host.querySelector('dialog[open]') || e.target.closest?.('.hc-select')) return;
         if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
         if (e.code === 'Space') {
           e.preventDefault();
@@ -1083,6 +1065,11 @@ export function renderHanziMasterTab(core, host) {
 
     puzzle(host.querySelector('.hlab-puzzle'), cur.hz);
     mountSheet(core, host, cur, save, redraw);
+    const refreshExample = () => mountStrokeWidget(stageEl, cur.hz, statusEl, false);
+    refreshExample();
+    host
+      .querySelectorAll('[data-choice=style]')
+      .forEach((b) => b.addEventListener('click', refreshExample));
     host.querySelector('#hm-focus-say')?.addEventListener('click', () => core.speak(cur.hz));
     host.querySelector('#hm-focus-slow')?.addEventListener('click', () => speakSlow(core, cur.hz));
     host.querySelector('#hm-focus-ex-say')?.addEventListener('click', () => {
@@ -1096,12 +1083,10 @@ export function renderHanziMasterTab(core, host) {
       redraw();
     });
     host.querySelector('#hm-focus-anim')?.addEventListener('click', () => {
-      mountStrokeWidget(stageEl, cur.hz, 'animate', statusEl);
+      mountStrokeWidget(stageEl, cur.hz, statusEl);
     });
     host.querySelector('#hm-focus-trace')?.addEventListener('click', () => {
-      mountStrokeWidget(stageEl, cur.hz, 'quiz', statusEl, () => {
-        save(cur.hz, 'trace', true);
-      });
+      exercise(core, modal(host), save, [{ c: cur, stage: 0, m: 1 }], 'ลากขีดเช็ก', redraw);
     });
     host.querySelectorAll('[data-hm-focus-jump]').forEach((b) => {
       b.addEventListener('click', () => {
@@ -1194,7 +1179,7 @@ export function renderHanziMasterTab(core, host) {
       animHost.hidden = false;
       animHost.style.width = '140px';
       animHost.style.height = '140px';
-      mountStrokeWidget(animHost, cur.hz, 'animate', null);
+      mountStrokeWidget(animHost, cur.hz, null);
     });
 
     const curIdx = deck.chars.findIndex((c) => c.hz === cur.hz);

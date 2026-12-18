@@ -1,5 +1,16 @@
+import { arrowAngle } from './hanzi-guides.js';
+import {
+  choices,
+  preferences,
+  modeRow,
+  paperRows,
+  bindChoices,
+  styles,
+  styleNames,
+} from './hanzi-controls.js';
 import sourceUrl from './hanzi-strokes.json?url';
 import {
+  strokeJudge,
   metrics,
   hasMastery,
   sentences,
@@ -45,39 +56,48 @@ function modal(host) {
   d.showModal();
   return d;
 }
-function guide(h, i) {
-  const p = lines(h)[i];
+function guide(refs, i) {
+  const p = refs[i];
   if (!p) return '';
   const [x, y] = p.at(-1),
-    [a, b] = p.at(-2),
-    angle = (Math.atan2(y - b, x - a) * 180) / Math.PI;
+    angle = arrowAngle(p);
   return (
     path(p, '#087eb2', 24, 'class="hlab-flow" pathLength="100"') +
-    `<circle cx="${p[0][0]}" cy="${p[0][1]}" r="26" fill="#0c997a"/><path transform="translate(${x} ${y}) rotate(${angle})" fill="#087eb2" d="M20 0 L-49 -36 V36Z"/>`
+    `<circle cx="${p[0][0]}" cy="${p[0][1]}" r="20" fill="#0c997a"/><path transform="translate(${x} ${y}) rotate(${angle})" fill="#087eb2" d="M21 0 L-42 -29 V29Z"/>`
   );
 }
-function surface(el, h, stage, ink, color, faded, ghost = 0) {
+function surface(el, h, stage, ink, color, faded, ghost = 0, style = 'standard') {
+  const refs = lines(h, style);
+  const guideLayer =
+    stage >= 2
+      ? ''
+      : style === 'brush'
+        ? glyphs[h].strokes
+            .map(
+              (d) =>
+                `<path transform="translate(0 900) scale(1 -1)" d="${d}" fill="#64748b" opacity="${stage === 0 ? 0.27 : faded}"/>`,
+            )
+            .join('')
+        : refs.map((p) => path(p, stage === 0 ? '#d0d8e2' : `rgba(75,101,145,${faded})`, 48)).join('');
+  const feedback = new WeakMap(),
+    judge = strokeJudge(refs);
   const ends = new WeakMap();
   const draw = () => {
     el.innerHTML = svg(
-      (stage < 2
-        ? lines(h)
-            .map((p) => path(p, stage === 0 ? '#aebed3' : `rgba(75,101,145,${faded})`, 52))
-            .join('')
-        : '') +
+      guideLayer +
         ink
           .map((p) => {
             const age = performance.now() - ends.get(p);
             if (ghost === 3 || (ghost === 2 && ends.has(p))) return '';
             return path(
               p,
-              color,
+              feedback.get(p) || color,
               36,
               ghost === 1 && ends.has(p) ? 'opacity="' + Math.max(0, 1 - age / 3000) + '"' : '',
             );
           })
           .join('') +
-        (stage === 0 ? guide(h, ink.length) : ''),
+        (stage === 0 ? guide(refs, Math.max(0, ink.length - (active === null ? 0 : 1))) : ''),
     );
   };
   let active = null;
@@ -103,6 +123,12 @@ function surface(el, h, stage, ink, color, faded, ghost = 0) {
     if (active === e.pointerId) {
       ink.at(-1).push(point(e));
       ends.set(ink.at(-1), performance.now());
+      if (stage === 0) {
+        const error = judge(ink.at(-1), ink.length - 1);
+        const bad = Boolean(error);
+        feedback.set(ink.at(-1), bad ? '#d43246' : '#138562');
+        if (bad) el.dispatchEvent(new CustomEvent('stroke-error', { detail: error }));
+      }
       active = null;
       draw();
       if (ghost === 1) {
@@ -160,18 +186,32 @@ export function exercise(
   d.addEventListener('close', () => {
     if (!completed && dashboardOpen) finish?.();
   });
+  const defaults = preferences();
   function render() {
-    const { c, stage, m, preview, ghost = 0, grid = 0, offset = 0 } = queue[index],
+    const {
+        c,
+        stage,
+        m,
+        preview,
+        ghost = 0,
+        grid = defaults.grid,
+        style = defaults.style,
+        offset = 0,
+      } = queue[index],
       h = c.hz;
     const { question, sound } = prompt(c, m);
     const ink = [];
+    const refs = lines(h, style),
+      judge = strokeJudge(refs);
+    const model = (paint) =>
+      style === 'brush' ? shape(h, paint) : svg(refs.map((p, i) => path(p, paint(i), 46)).join(''));
     const act = (id, fn) => {
       const b = d.querySelector(`[data-lab="${id}"]`);
       if (b) b.onclick = fn;
     };
     d.innerHTML = `<div class="hlab-row"><b>${title} · ${offset + index + 1}/${offset + queue.length}</b>${btn('expand', d.classList.contains('wide') ? 'ย่อ' : 'ขยายเต็มจอ')}${btn('exit', 'ออก')}</div>
  <progress value="${offset + index}" max="${offset + queue.length}"></progress>
- <small>${labels[stage]} · ${stage === 3 ? modes[m] : 'ถูกติดกัน ' + combo + ' ครั้ง'}</small>
+ <small>${styleNames[styles.indexOf(style)]} · ${labels[stage]} · ${stage === 3 ? modes[m] : 'ถูกติดกัน ' + combo + ' ครั้ง'}</small>
  <h2>${stage < 2 ? h + ' · ' + c.py + ' · ' + c.th : stage === 2 ? c.py + ' · ' + c.th : question}</h2>
  <div class="hlab-pair"><div class="hlab-pad"></div><div class="hlab-answer" hidden></div></div>
  <div class="hlab-msg" role="status"></div>
@@ -187,11 +227,16 @@ export function exercise(
       msg = d.querySelector('.hlab-msg'),
       actions = d.querySelector('.actions');
     pad.dataset.grid = grid;
+    d.querySelector('.hlab-answer').dataset.grid = grid;
+    pad.addEventListener('stroke-error', ({ detail }) => {
+      msg.textContent = 'ขีดที่ ' + (detail.i + 1) + ' · ' + detail.why + ' · กดย้อนขีดเพื่อลองใหม่';
+    });
+
     if (title.startsWith('🐉'))
       d.querySelector('small').textContent =
         'พลังบอส ' + '♥'.repeat(Math.max(0, 5 - hits)) + ' · ' + modes[m];
     if (preview) {
-      pad.innerHTML = shape(h, () => '#142340');
+      pad.innerHTML = model(() => '#142340');
       actions.hidden = true;
       let left = Number(preview) === 2 ? 2 : 5;
       const tick = () => {
@@ -216,14 +261,17 @@ export function exercise(
       color,
       Math.max(0.1, 0.32 - 0.22 * ((offset + index) / (offset + queue.length) - 0.25) * 4),
       ghost,
+      style,
     );
     act('sound', () => core.speak(sound));
     act('undo', () => {
       ink.pop();
+      msg.textContent = 'ลองลากตามไกด์อีกครั้ง';
       draw();
     });
     act('clear', () => {
       ink.length = 0;
+      msg.textContent = 'เริ่มเขียนใหม่';
       draw();
     });
     msg.textContent = stage === 0 ? 'เริ่มที่จุดสีเขียว แล้วลากตามลูกศร' : 'เขียนให้ครบทุกขีดแล้วกดตรวจ';
@@ -234,7 +282,7 @@ export function exercise(
         msg.textContent = 'ลองเขียนก่อน หรือเลือกนึกไม่ออก';
         return;
       }
-      const issue = giveup ? { i: 0, why: 'ดูต้นแบบแล้วลองอีกครั้ง' } : check(h, ink);
+      const issue = giveup ? { i: 0, why: 'ดูต้นแบบแล้วลองอีกครั้ง' } : check(h, ink, style);
       const ok = !issue;
       if (ok) {
         hits++;
@@ -249,37 +297,37 @@ export function exercise(
         queue.splice(index + 3, 0, { c, stage: 3, m: 1, repeat: true });
       const answer = d.querySelector('.hlab-answer');
       pad.style.pointerEvents = 'none';
-      pad.innerHTML = svg(ink.map((p, i) => path(p, issue?.i === i ? '#d43246' : color)).join(''));
+      pad.innerHTML = svg(ink.map((p, i) => path(p, judge(p, i) ? '#d43246' : '#138562')).join(''));
       answer.hidden = false;
-      answer.innerHTML = shape(h, (i) => (issue?.i === i ? '#e44155' : '#13755f'));
+      answer.innerHTML = model((i) => (issue?.i === i ? '#e44155' : '#13755f'));
       msg.textContent = `${ok ? '✓ ถูกต้อง' : issue.why + ' · ขีดที่ ' + (issue.i + 1)} · ${h} ${c.py} · ${c.th}`;
       actions.innerHTML =
         btn('demo', 'ดูขีดซ้ำ') + btn('next', index + 1 === queue.length ? 'ดูผล' : 'ถัดไป →', true);
       const demo = () => {
         answer.innerHTML = svg(
-          lines(h)
-            .map((p) => path(p, '#ccd6e4'))
-            .join('') + guide(h, issue?.i ?? 0),
+          refs.map((p) => path(p, '#ccd6e4')).join('') + guide(refs, issue?.i ?? 0),
         );
         let i = issue?.i ?? 0;
         const frame = answer.firstChild;
         function step() {
           if (!frame.isConnected) return;
           frame.innerHTML =
-            lines(h)
-              .map((p, j) => path(p, j < i ? '#203657' : '#ccd6e4'))
-              .join('') + guide(h, i);
-          if (++i <= lines(h).length) setTimeout(step, 850);
+            refs.map((p, j) => path(p, j < i ? '#203657' : '#ccd6e4')).join('') + guide(refs, i);
+          if (++i <= refs.length) setTimeout(step, 850);
         }
         step();
       };
       act('demo', demo);
+      if (issue && !giveup)
+        setTimeout(() => {
+          if (answer.isConnected && !d.querySelector('[data-lab=apply]')) demo();
+        }, 1100);
       if (!giveup) {
         const report = document.createElement('div');
         report.className = 'hm3-report';
         actions.after(report);
         const review = () => {
-          const { values, i, hint } = metrics(h, ink);
+          const { values, i, hint } = metrics(h, ink, style);
           report.innerHTML =
             values.map(([k, n]) => `<span>${k} <b>${n}%</b></span>`).join('') +
             `<p>ขีด ${i + 1} · ${hint} · คะแนนประมาณ</p>` +
@@ -287,15 +335,14 @@ export function exercise(
             btn('repair', 'แก้เฉพาะขีด ' + (i + 1));
           act('overlay', () => {
             pad.innerHTML = svg(
-              lines(h)
-                .map((p) => path(p, '#2ebfc07a', 65))
-                .join('') + ink.map((p) => path(p, color)).join(''),
+              refs.map((p) => path(p, '#2ebfc07a', 65)).join('') +
+                ink.map((p) => path(p, color)).join(''),
             );
           });
           act('repair', () => {
             const redo = [];
             pad.style.pointerEvents = '';
-            surface(pad, h, 1, redo, color, 0.24);
+            surface(pad, h, 1, redo, color, 0.24, 0, style);
             report.innerHTML =
               '<p>เขียนขีดที่ ' +
               (i + 1) +
@@ -304,10 +351,10 @@ export function exercise(
             act('apply', () => {
               if (!redo.length) return;
               ink[i] = redo.at(-1);
-              ink.splice(lines(h).length);
+              ink.splice(refs.length);
               pad.style.pointerEvents = 'none';
               pad.innerHTML = svg(ink.map((p) => path(p, color)).join(''));
-              msg.textContent = check(h, ink)?.why || '✓ แก้ถูกต้องแล้ว';
+              msg.textContent = check(h, ink, style)?.why || '✓ แก้ถูกต้องแล้ว';
               review();
             });
           });
@@ -334,38 +381,70 @@ export function exercise(
 }
 export function mountSheet(core, host, c, save, finish, color) {
   const el = host.querySelector('.hlab-sheet');
-  let n = sizeFor(record(core, c.hz));
-  function paint() {
-    el.innerHTML = `<div class="hlab-row"><b>ฝึกคัด · ${n} ช่อง</b>${levels.map((v, i) => `<button type="button" class="m1-chip ${v === n ? 'active' : ''}" data-size="${v}">${['Quick', 'Standard', 'Intensive', 'Master'][i]} ${v}</button>`).join('')}</div>
- <div class="hlab-plan">${labels.map((l, j) => `<div>${l}<strong>${Array.from({ length: n }, (_, i) => phase(i, n)).filter((v) => v === j).length} ช่อง</strong></div>`).join('')}</div>
- <div class="hlab-row"><select aria-label="เส้นตาราง" class="hm3-grid"><option>米 ตารางแปดทิศ</option><option>田 สี่ช่อง</option><option>方 ตารางเปล่า</option><option>ไม่มีเส้น</option></select>${btn('ghost', 'หมึกหาย 4 รอบ')}</div><div class="hlab-row">${btn('start', 'เริ่มคัด ' + n + ' ช่อง', true)}${btn('hide', 'ดู 5 วิ → ซ่อนแล้วเขียน')}${btn('blind', 'สอบทันที')}</div><small>ปรับจำนวนเริ่มต้นตามผลเขียนเอง · ตรวจจากรูปและลำดับขีดโดยประมาณ</small>`;
-    el.querySelectorAll('[data-size]').forEach(
-      (b) =>
-        (b.onclick = () => {
-          n = +b.dataset.size;
-          paint();
-        }),
-    );
-    el.querySelectorAll('[data-lab]').forEach(
-      (b) =>
-        (b.onclick = () => {
-          const start = b.dataset.lab === 'start';
-          const q = start
-            ? Array.from({ length: n }, (_, i) => ({
-                c,
-                stage: phase(i, n),
-                preview: phase(i, n) === 2 && phase(i - 1, n) === 1,
-                m: Math.max(0, i - Math.ceil(0.75 * n)) % 5,
-              }))
-            : [{ c, stage: 2, preview: b.dataset.lab === 'hide', m: 1 }];
-          const ghost = b.dataset.lab === 'ghost';
-          const jobs = ghost ? [0, 1, 2, 3].map((g) => ({ c, stage: g ? 2 : 0, m: 1, ghost: g })) : q;
-          for (const job of jobs) job.grid = el.querySelector('.hm3-grid').selectedIndex;
-          exercise(core, modal(host), save, jobs, 'ฝึกเขียน', finish, color, start || ghost);
-        }),
-    );
+  const prefs = preferences();
+  let n = sizeFor(record(core, c.hz)),
+    mode = 0;
+  el.innerHTML =
+    choices(
+      'size',
+      'จำนวนช่อง',
+      levels.map((v, i) => `<span>${['เบา', 'ปกติ', 'เข้มข้น', 'ฝึกหนัก'][i]}</span> <b>${v}</b>`),
+      levels.indexOf(n),
+    ) +
+    '<div class="hlab-plan"></div>' +
+    paperRows(prefs) +
+    modeRow(mode) +
+    '<button type="button" class="btn-primary hc-start" data-lab="start"></button><small class="hc-note" aria-live="polite"></small>';
+  const start = el.querySelector('.hc-start'),
+    plan = el.querySelector('.hlab-plan');
+  function update() {
+    const regular = mode === 0;
+    el.querySelector('.hc-size').hidden = !regular;
+    plan.hidden = !regular;
+    plan.innerHTML = labels
+      .map(
+        (l, j) =>
+          `<div>${l}<strong>${Array.from({ length: n }, (_, i) => phase(i, n)).filter((v) => v === j).length} ช่อง</strong></div>`,
+      )
+      .join('');
+    start.textContent = [`เริ่มคัด ${n} ช่อง`, 'เริ่มฝึกหมึกหาย 4 รอบ', 'ดู 5 วินาที แล้วเขียนเอง', 'เริ่มสอบ 1 ตัว'][
+      mode
+    ];
+    el.querySelector('.hc-note').textContent = [
+      'ปรับจำนวนเริ่มต้นตามผลเขียนเอง · ตรวจรูปและลำดับขีดโดยประมาณ',
+      'คัดตาม → หมึกจาง → หายเมื่อยกปากกา → หมึกล่องหน',
+      'จำภาพก่อนซ่อนต้นแบบ แล้วเขียนโดยไม่มีไกด์',
+      'ฟังเสียงและดูคำแปล แล้วเขียนจากความจำ',
+    ][mode];
   }
-  paint();
+  bindChoices(el, prefs, (group, i) => {
+    if (group === 'size') n = levels[i];
+    if (group === 'mode') mode = i;
+    update();
+  });
+  start.onclick = () => {
+    const jobs =
+      mode === 0
+        ? Array.from({ length: n }, (_, i) => ({
+            stage: phase(i, n),
+            preview: phase(i, n) === 2 && phase(i - 1, n) === 1,
+            m: Math.max(0, i - Math.ceil(0.75 * n)) % 5,
+          }))
+        : mode === 1
+          ? [0, 1, 2, 3].map((ghost) => ({ stage: ghost ? 2 : 0, m: 1, ghost }))
+          : [{ stage: mode === 3 ? 3 : 2, preview: mode === 2, m: mode === 3 ? 0 : 1 }];
+    exercise(
+      core,
+      modal(host),
+      save,
+      jobs.map((job) => ({ ...job, c, ...prefs })),
+      'ฝึกเขียน',
+      finish,
+      color,
+      true,
+    );
+  };
+  update();
 }
 
 export function quiz(core, host, save, items, title, finish, mode = -1) {

@@ -1,3 +1,4 @@
+import { upgradeSelects } from './hanzi-controls.js';
 import { transition } from './hanzi-pictures.js';
 import './hanzi-academy.css';
 import { BOOTCAMP_CHAR_MAP as base } from './hanzi-master-data.js';
@@ -146,6 +147,7 @@ export async function academy(core, root, save) {
         draw();
       });
     [library, daily, arcade, book, wind][section](body);
+    upgradeSelects(body);
   }
   function library(el) {
     el.innerHTML = `<div class="hlab-row"><h3>คลัง 3,000 ตัว</h3><input aria-label="ค้นหา" placeholder="ค้นหา 汉 · พินอิน · ไทย" value="${esc(search)}"><select aria-label="ระดับ"><option value="0">ทุกระดับ</option>${stages.map((v, i) => `<option value="${i + 1}">${(stages[i - 1] || 0) + 1}–${v}</option>`).join('')}</select></div>

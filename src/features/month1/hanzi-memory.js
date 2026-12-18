@@ -1,3 +1,4 @@
+import { makeGuides } from './hanzi-guides.js';
 import glyphs from './hanzi-strokes.json' with { type: 'json' };
 export { glyphs };
 export const skills = ['read', 'meaning', 'trace', 'write'];
@@ -22,7 +23,7 @@ export function mark(r, k, ok, day) {
     r.writeDue = new Date(Date.parse(day) + 86400000 * (gaps[r.step] || 1)).toISOString().slice(0, 10);
   }
 }
-export const lines = (h) => glyphs[h].medians.map((l) => l.map(([x, y]) => [x, 900 - y]));
+export const lines = (h, style = 'standard') => makeGuides(h, glyphs[h].medians, style);
 const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 function sample(p) {
   const d = [0];
@@ -40,15 +41,16 @@ function sample(p) {
 function error(a, b) {
   return a.reduce((s, p, i) => s + distance(p, b[i]), 0) / a.length;
 }
-export function check(h, ink) {
-  const refs = lines(h).map(sample);
-  for (let i = 0; i < refs.length; i++) {
-    if (!ink[i] || ink[i].length < 2) return { i, why: 'ยังขาดขีด' };
-    const a = sample(ink[i]),
-      b = refs[i],
+export function strokeJudge(refs) {
+  const models = refs.map(sample);
+  return (stroke, i) => {
+    if (i >= models.length) return { i, why: 'มีขีดเกิน' };
+    if (!stroke || stroke.length < 2) return { i, why: 'ยังขาดขีด' };
+    const a = sample(stroke),
+      b = models[i],
       e = error(a.points, b.points);
     if (error([...a.points].reverse(), b.points) + 15 < e) return { i, why: 'ลากกลับทิศ' };
-    if (refs.some((r, j) => j !== i && error(a.points, r.points) + 24 < e))
+    if (models.some((r, j) => j !== i && error(a.points, r.points) + 24 < e))
       return { i, why: 'ดูตำแหน่งและลำดับขีด' };
     if (a.len < b.len * 0.51 || a.len > b.len * 1.75) return { i, why: 'ปรับความยาวขีด' };
     if (
@@ -57,10 +59,19 @@ export function check(h, ink) {
       distance(a.points.at(-1), b.points.at(-1)) > 180
     )
       return { i, why: 'ปรับตำแหน่งหรือรูปขีด' };
-  }
-  return ink.length > refs.length ? { i: refs.length - 1, why: 'มีขีดเกิน' } : null;
-}
 
+    return null;
+  };
+}
+export function check(h, ink, style = 'standard') {
+  const refs = lines(h, style),
+    judge = strokeJudge(refs);
+  for (let i = 0; i < Math.max(ink.length, refs.length); i++) {
+    const issue = judge(ink[i], i);
+    if (issue) return issue.i >= refs.length ? { ...issue, i: refs.length - 1 } : issue;
+  }
+  return null;
+}
 export const sentences = {
   一: '我有一本书',
   二: '我有二十块钱',
@@ -148,8 +159,8 @@ export function hasMastery(r) {
   return r?.step >= 2 && ['read', 'meaning', 'write'].every((k) => score(r, k) >= 80);
 }
 
-export function metrics(h, ink) {
-  const refs = lines(h).map(sample),
+export function metrics(h, ink, style = 'standard') {
+  const refs = lines(h, style).map(sample),
     actual = ink.map((p) => (p.length > 1 ? sample(p) : null));
   const center = (p) => p.points.reduce((s, [x, y]) => [s[0] + x / 13, s[1] + y / 13], [0, 0]);
   const delta = (a, b) => a.map((x, i) => x - b[i]);
@@ -172,7 +183,7 @@ export function metrics(h, ink) {
     name,
     Math.round((100 * scores.reduce((s, v) => s + v[k], 0)) / Math.max(ink.length, refs.length)),
   ]);
-  const issue = check(h, ink);
+  const issue = check(h, ink, style);
   const i =
     issue?.i ??
     scores

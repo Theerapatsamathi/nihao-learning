@@ -1,5 +1,22 @@
-import { glyphs, sentences } from './hanzi-memory.js';
-function drawChar(ctx, h, x, y, s, color) {
+import { paperRows, preferences, bindChoices } from './hanzi-controls.js';
+import { glyphs, sentences, lines } from './hanzi-memory.js';
+function drawChar(ctx, h, x, y, s, color, style) {
+  if (style !== 'brush') {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s / 1024, s / 1024);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 44;
+    ctx.lineJoin = ctx.lineCap = 'round';
+    for (const stroke of lines(h, style)) {
+      ctx.beginPath();
+      ctx.moveTo(...stroke[0]);
+      for (const point of stroke.slice(1)) ctx.lineTo(...point);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
   ctx.save();
   ctx.translate(x, y + (s * 900) / 1024);
   ctx.scale(s / 1024, -s / 1024);
@@ -34,7 +51,7 @@ function pdf(canvas) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
-function page(canvas, chars, grid) {
+function page(canvas, chars, grid, style) {
   canvas.width = 1400;
   canvas.height = 1980;
   const ctx = canvas.getContext('2d');
@@ -83,6 +100,7 @@ function page(canvas, chars, grid) {
             (chars.length <= 4 ? j < chars.length : r < Math.ceil(chars.length / 8))
               ? '#162d43'
               : '#b8c4ce',
+            style,
           );
       }
     }
@@ -120,12 +138,12 @@ function coverage(a, b) {
   return a.filter(([x, y]) => field[y * 128 + x]).length / a.length;
 }
 export function bookTools(el, c, by, run, load, btn, on, core) {
-  el.innerHTML = `<h3>สมุดคัด · ตัวอักษร คำ และประโยค</h3><div class="hlab-row"><input aria-label="ข้อความจีน" maxlength="40" value="${c.hz}"><select aria-label="กระดาษ"><option>米 แปดทิศ</option><option>田 สี่ช่อง</option><option>方 ช่องเปล่า</option><option>ไม่มีเส้น</option></select></div>
+  const prefs = preferences();
+  el.innerHTML = `<h3>สมุดคัด · ตัวอักษร คำ และประโยค</h3><div class="hlab-row"><input aria-label="ข้อความจีน" maxlength="40" value="${c.hz}"></div><div class="hc-paper">${paperRows(prefs)}</div>
  <div class="hlab-row">${btn('word', 'คำตัวอย่าง')}${btn('sentence', 'ประโยค')}${btn('listen', 'ฟัง')}${btn('practice', 'คัดบนจอ', true)}${btn('pdf', 'ดาวน์โหลด PDF')}</div>
  <p role="status"></p><div class="hm3-paper"><canvas class="hm3-page"></canvas><div><h3>ตรวจรูปสมุด</h3><p>เลือกภาพถ่ายหมึกเข้มบนกระดาษขาว ครอบทีละตัวให้พอดี เทียบกับตัวแรกในช่องข้อความ ประมวลผลบนเครื่อง</p>
  <input type="file" accept="image/*" aria-label="ภาพสมุด"><canvas class="hm3-photo" width="192" height="192" hidden></canvas><div class="hm3-crop" hidden>${['ซ้าย–ขวา', 'บน–ล่าง', 'ขยาย'].map((l, i) => `<label>${l}<input type="range" min="0" max="100" value="${i === 2 ? 0 : 50}"></label>`).join('')}${btn('compare', 'เทียบรูปทรง', true)}</div><div class="hm3-match"></div></div></div>`;
   const field = el.querySelector('input'),
-    grid = el.querySelector('select'),
     status = el.querySelector('p'),
     sheet = el.querySelector('canvas'),
     crop = el.querySelector('.hm3-crop'),
@@ -153,17 +171,17 @@ export function bookTools(el, c, by, run, load, btn, on, core) {
     }
     if (rev !== id) return;
     sheet.hidden = false;
-    page(sheet, chars, grid.selectedIndex);
+    page(sheet, chars, prefs.grid, prefs.style);
     if (action === 'pdf') pdf(sheet);
     if (action === 'practice')
-      run(items, 'คัด · ' + chars.join(''), null, () => ({ stage: 0, m: 1, grid: grid.selectedIndex }));
+      run(items, 'คัด · ' + chars.join(''), null, () => ({ stage: 0, m: 1, grid: prefs.grid }));
     if (action === 'compare') {
       const ref = document.createElement('canvas');
       ref.width = ref.height = 192;
       const ctx = ref.getContext('2d');
       ctx.fillStyle = 'white';
       ctx.fillRect(0, 0, 192, 192);
-      drawChar(ctx, chars[0], 0, 0, 192, 'black');
+      drawChar(ctx, chars[0], 0, 0, 192, 'black', prefs.style);
       const a = mask(preview),
         b = mask(ref);
       if (a.length < 70 || a.length > 17000) {
@@ -183,7 +201,8 @@ export function bookTools(el, c, by, run, load, btn, on, core) {
       out.append(ref);
     }
   }
-  field.oninput = grid.onchange = () => update();
+  field.oninput = () => update();
+  bindChoices(el, prefs, () => update());
   on(el, 'word', () => {
     field.value = c.words[0]?.[0] || '学生';
     update();
