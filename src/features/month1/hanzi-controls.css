@@ -257,3 +257,15 @@ dialog.hc-dialog {
 .hlab-answer[data-grid='3'] {
   box-shadow: none;
 }
+.hc-flow-toggle[aria-pressed='true'] {
+  border-color: #10b981;
+  background: #ecfdf5;
+  color: #047857;
+  font-weight: 700;
+}
+.hlab-pad.is-ok {
+  box-shadow:
+    0 0 0 3px #10b981,
+    0 8px 24px rgba(16, 185, 129, 0.22);
+  transition: box-shadow 0.18s ease;
+}

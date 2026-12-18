@@ -13,9 +13,16 @@ const icons = [
 export function preferences() {
   try {
     const p = JSON.parse(localStorage.getItem(key));
-    if (p && papers[p.grid] && styles.includes(p.style)) return { grid: p.grid, style: p.style };
+    if (p && papers[p.grid] && styles.includes(p.style))
+      return { grid: p.grid, style: p.style, flow: p.flow !== false };
   } catch {}
-  return { grid: 0, style: 'standard' };
+  return { grid: 0, style: 'standard', flow: true };
+}
+export function saveFlow(flow) {
+  const p = preferences();
+  try {
+    localStorage.setItem(key, JSON.stringify({ grid: p.grid, style: p.style, flow: Boolean(flow) }));
+  } catch {}
 }
 function paper(i) {
   return `<svg width="32" height="32" viewBox="0 0 36 36" aria-hidden="true"><rect x="1" y="1" width="34" height="34" rx="4" fill="#fffbf3" stroke="${i === 3 ? '#eee8da' : '#e99986'}"/>${i < 2 ? `<path stroke="#e6a394" stroke-width=".9" fill="none" d="M1 18h34M18 1v34${i ? '' : 'M2 2l32 32M2 34L34 2'}"/>` : ''}</svg>`;
@@ -38,7 +45,10 @@ export function bindChoices(el, p, change) {
         if (group === 'grid' || group === 'style') {
           p[group] = group === 'style' ? styles[i] : i;
           try {
-            localStorage.setItem(key, JSON.stringify({ grid: p.grid, style: p.style }));
+            localStorage.setItem(
+              key,
+              JSON.stringify({ grid: p.grid, style: p.style, flow: p.flow !== false }),
+            );
           } catch {}
         }
         change(group, i);
