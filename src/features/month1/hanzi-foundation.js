@@ -53,7 +53,9 @@ function loadMixPrefs() {
     if (p)
       return {
         source: ['chapter', 'learned', 'weak', 'single'].includes(p.source) ? p.source : 'chapter',
-        guide: ['trace', 'faint', 'blind', 'ladder'].includes(p.guide) ? p.guide : 'ladder',
+        guide: ['trace', 'faint', 'blind', 'ladder', 'dictation'].includes(p.guide)
+          ? p.guide
+          : 'ladder',
         blank: Boolean(p.blank),
         length: [0, 5, 10, 20].includes(p.length) ? p.length : 0,
       };
@@ -275,7 +277,7 @@ export function foundation(core, root, save, go) {
       const stageFor = (n, totalLen) => {
         if (cfg.guide === 'trace') return 0;
         if (cfg.guide === 'faint') return 1;
-        if (cfg.guide === 'blind') return 2;
+        if (cfg.guide === 'blind' || cfg.guide === 'dictation') return 2;
         if (cfg.source === 'single' && !endless && totalLen > 2) {
           const r = n / totalLen;
           return r < 0.34 ? 0 : r < 0.67 ? 1 : 2;
@@ -300,6 +302,7 @@ export function foundation(core, root, save, go) {
               sound,
             },
             stage,
+            dictation: cfg.guide === 'dictation',
             m: 1,
             grid,
             style: c.points ? 'standard' : preferences().style,
@@ -401,6 +404,7 @@ export function foundation(core, root, save, go) {
   <button type="button" data-mix-guide="faint" aria-pressed="${cfg.guide === 'faint'}">ลายน้ำจาง</button>
   <button type="button" data-mix-guide="blind" aria-pressed="${cfg.guide === 'blind'}">ปิดต้นแบบ</button>
   <button type="button" data-mix-guide="ladder" aria-pressed="${cfg.guide === 'ladder'}">ไล่ระดับ</button>
+  <button type="button" data-mix-guide="dictation" aria-pressed="${cfg.guide === 'dictation'}" style="grid-column:span 2">🎧 ฟังเสียงอย่างเดียวแล้วเขียน (Dictation)</button>
  </div></div>
  <div class="hf-mix-group"><strong>เส้นประตาราง</strong><div class="hf-mix-grid cols-2">
   <button type="button" data-mix-blank="0" aria-pressed="${!cfg.blank}">เปิดเส้นตาราง</button>
@@ -780,12 +784,14 @@ export function foundation(core, root, save, go) {
     input.oninput = paint;
     paint();
   }
-  function quiz(test) {
+  function quiz(test, customPool = null) {
     const d = modal(root.parentElement),
       pool = chapters[chapter][2];
-    const questions = test
-      ? shuffle(pool).slice(0, 5)
-      : [pool[idx], ...shuffle(pool.filter((c) => c !== pool[idx])).slice(0, 2)];
+    const questions = customPool
+      ? shuffle(customPool)
+      : test
+        ? shuffle(pool).slice(0, 5)
+        : [pool[idx], ...shuffle(pool.filter((c) => c !== pool[idx])).slice(0, 2)];
     let n = 0,
       hits = 0;
     let quizTimer = null;
@@ -817,8 +823,13 @@ export function foundation(core, root, save, go) {
       clearQuizTimer();
       if (n === questions.length) {
         const pct = Math.round((hits * 100) / questions.length);
-        if (test) put({ best: { ...get().best, [chapter]: Math.max(get().best?.[chapter] || 0, pct) } });
-        d.innerHTML = `<h2>ถูก ${hits} / ${n} · ${pct}%</h2><p>${missed.length ? 'ทวนอีกครั้ง · ' + missed.map((c) => title(c) + ' ' + c.th).join(' / ') : 'ครบทุกข้อแล้ว'}</p>${button('end', 'กลับบทเรียน')}${button('again', 'เล่นอีกครั้ง', true)}`;
+        if (test && !customPool)
+          put({ best: { ...get().best, [chapter]: Math.max(get().best?.[chapter] || 0, pct) } });
+        d.innerHTML = `<h2>ถูก ${hits} / ${n} · ${pct}%</h2><p>${missed.length ? 'ทวนอีกครั้ง · ' + missed.map((c) => title(c) + ' ' + c.th).join(' / ') : 'ครบทุกข้อแล้ว'}</p><div class="hf-row">${missed.length ? button('repair', `🔥 ซ่อม ${missed.length} ข้อที่พลาด`, true) : ''}${button('end', 'กลับบทเรียน')}${button('again', 'เล่นอีกครั้ง', !missed.length)}</div>`;
+        on(d, 'repair', () => {
+          d.close();
+          quiz(test, missed);
+        });
         on(d, 'end', () => {
           d.close();
           study(chapter, missed.length ? pool.indexOf(missed[0]) : idx);

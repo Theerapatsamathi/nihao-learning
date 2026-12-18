@@ -250,7 +250,21 @@ export function exercise(
   function showSummary() {
     clearAuto();
     const totalDone = endless ? attempted : queue.length;
-    d.innerHTML = `<h2>ถูก ${hits} จาก ${totalDone} ครั้ง</h2><p>${missed.size ? 'ฝึกเพิ่ม · ' + [...missed].map((h) => queue.find((q) => q.c.hz === h)?.c.label || h).join('  ') : totalDone ? 'ทำได้ครบทุกข้อ' : 'ยังไม่ได้เริ่มเขียน'}</p><div class="hlab-row">${btn('done', 'เสร็จแล้ว', true)}</div>`;
+    const missedItems = [...missed]
+      .map((hz) => queue.find((q) => q.c.hz === hz))
+      .filter(Boolean);
+    d.innerHTML = `<h2>ถูก ${hits} จาก ${totalDone} ครั้ง</h2><p>${missed.size ? 'ฝึกเพิ่ม · ' + missedItems.map((q) => q.c.label || q.c.hz).join('  ') : totalDone ? 'ทำได้ครบทุกข้อ' : 'ยังไม่ได้เริ่มเขียน'}</p><div class="hlab-row">${missedItems.length ? btn('repair-missed', `🔥 ซ่อม ${missedItems.length} ตัวที่พลาดทันที`, true) : ''}${btn('done', 'เสร็จแล้ว', !missedItems.length)}</div>`;
+    const repairBtn = d.querySelector('[data-lab="repair-missed"]');
+    if (repairBtn)
+      repairBtn.onclick = () => {
+        const repairQueue = missedItems.map((q) => ({
+          ...q,
+          stage: Math.min(q.stage, 1),
+          repeat: false,
+          dictation: false,
+        }));
+        exercise(core, d, save, repairQueue, `🔥 ซ่อม ${repairQueue.length} ตัวที่พลาด`, finish, color, true);
+      };
     const doneBtn = d.querySelector('[data-lab="done"]');
     if (doneBtn)
       doneBtn.onclick = () => {
@@ -267,6 +281,7 @@ export function exercise(
         stage,
         m,
         preview,
+        dictation = false,
         ghost = 0,
         grid = defaults.grid,
         style = defaults.style,
@@ -285,22 +300,24 @@ export function exercise(
       if (b) b.onclick = fn;
     };
     const idleHint = () =>
-      ghost
-        ? ['', 'หมึกจางใน 3 วินาที', 'ซ่อนทุกขีดเมื่อยกปากกา', 'หมึกล่องหน · กดตรวจเพื่อดูผล'][ghost]
-        : flow
-          ? stage === 0
-            ? 'เริ่มที่จุดสีเขียว ลากครบทุกขีดจะไปต่อให้อัตโนมัติ'
-            : 'เขียนครบทุกขีดแล้วไปต่ออัตโนมัติ (หรือกดตรวจ)'
-          : stage === 0
-            ? 'เริ่มที่จุดสีเขียว แล้วลากตามลูกศร'
-            : 'เขียนให้ครบทุกขีดแล้วกดตรวจ';
+      dictation
+        ? '🎧 ฟังเสียงแล้วเขียนลงช่อง (แตะใบ้ความหมาย/ใบ้ขีดแรกได้)'
+        : ghost
+          ? ['', 'หมึกจางใน 3 วินาที', 'ซ่อนทุกขีดเมื่อยกปากกา', 'หมึกล่องหน · กดตรวจเพื่อดูผล'][ghost]
+          : flow
+            ? stage === 0
+              ? 'เริ่มที่จุดสีเขียว ลากครบทุกขีดจะไปต่อให้อัตโนมัติ'
+              : 'เขียนครบทุกขีดแล้วไปต่ออัตโนมัติ (หรือกดตรวจ)'
+            : stage === 0
+              ? 'เริ่มที่จุดสีเขียว แล้วลากตามลูกศร'
+              : 'เขียนให้ครบทุกขีดแล้วกดตรวจ';
     d.innerHTML = `<div class="hlab-row"><b>${title} · ${endless ? `ผ่าน ${hits} (ข้อ ${index + 1})` : `${offset + index + 1}/${offset + queue.length}`}</b><button type="button" class="btn-secondary m1-mini-btn hc-flow-toggle" data-lab="flow" aria-pressed="${flow}">⚡ คัดต่อเนื่อง${flow ? '' : ' (ปิด)'}</button><button type="button" class="btn-secondary m1-mini-btn hc-speak-toggle" data-lab="autospeak" aria-pressed="${autoSpeak}">${autoSpeak ? '🔊 อ่านเสียง' : '🔇 ปิดเสียง'}</button><button type="button" class="btn-secondary m1-mini-btn hc-grid-toggle" data-lab="grid" aria-pressed="${blankPaper}">${blankPaper ? 'กระดาษเปล่า' : 'เส้นประ'}</button>${btn('expand', d.classList.contains('wide') ? 'ย่อ' : 'ขยายเต็มจอ')}${btn('exit', endless ? 'จบ & สรุป' : 'ออก')}</div>
  ${endless ? '' : `<progress value="${offset + index}" max="${offset + queue.length}"></progress>`}
- <small>${styleNames[styles.indexOf(style)]} · ${labels[stage]} · ${stage === 3 ? modes[m] : 'ถูกติดกัน ' + combo + ' ครั้ง'}</small>
- <h2>${stage < 2 ? (c.label || h) + ' · ' + c.py + ' · ' + c.th : stage === 2 ? c.py + ' · ' + c.th : question}</h2>
+ <small>${styleNames[styles.indexOf(style)]} · ${dictation ? '🎧 ฟังแล้วเขียน' : labels[stage]} · ${stage === 3 ? modes[m] : 'ถูกติดกัน ' + combo + ' ครั้ง'}</small>
+ <h2 class="hlab-prompt">${dictation ? '🎧 ฟังเสียงแล้วเขียน' : stage < 2 ? (c.label || h) + ' · ' + c.py + ' · ' + c.th : stage === 2 ? c.py + ' · ' + c.th : question}</h2>
  <div class="hlab-pair"><div class="hlab-pad"></div><div class="hlab-answer" hidden></div></div>
  <div class="hlab-msg" role="status"></div>
- <div class="hlab-row actions">${btn('sound', 'ฟังอีกครั้ง')}${btn('undo', 'ย้อนขีด')}${btn('clear', 'ล้าง')}${btn('check', 'ตรวจคำตอบ', true)}${btn('giveup', 'นึกไม่ออก')}</div>`;
+ <div class="hlab-row actions">${btn('sound', 'ฟังอีกครั้ง')}${dictation ? btn('hint-th', '💡 ใบ้ความหมาย') + btn('hint-stroke', '✏️ ใบ้ขีดแรก') : ''}${btn('undo', 'ย้อนขีด')}${btn('clear', 'ล้าง')}${btn('check', 'ตรวจคำตอบ', true)}${btn('giveup', 'นึกไม่ออก')}</div>`;
     act('exit', () => {
       if (endless && attempted > 0) showSummary();
       else d.close();
@@ -390,7 +407,7 @@ export function exercise(
       tick();
       return;
     }
-    if (stage === 3 && (m === 0 || m === 4)) core.speak(sound);
+    if (dictation || (stage === 3 && (m === 0 || m === 4))) core.speak(c.sound || sound);
     else if (autoSpeak) core.speak(c.sound || sound);
     const draw = surface(
       pad,
@@ -403,6 +420,20 @@ export function exercise(
       style,
     );
     act('sound', () => core.speak(c.sound || sound));
+    act('hint-th', () => {
+      const h2 = d.querySelector('.hlab-prompt');
+      if (h2) h2.textContent = `🎧 ${c.th}`;
+    });
+    act('hint-stroke', () => {
+      if (submitted) return;
+      const svgEl = pad.querySelector('svg');
+      if (svgEl) {
+        svgEl.insertAdjacentHTML('beforeend', guide(refs, Math.min(ink.length, refs.length - 1)));
+        setTimeout(() => {
+          if (!submitted && pad.isConnected) draw();
+        }, 1400);
+      }
+    });
     act('undo', () => {
       clearAuto();
       ink.pop();

@@ -765,8 +765,22 @@ export function mountUpgradedMockExamHub(core) {
     });
     host.querySelectorAll('[data-mopt]').forEach((b) => {
       b.addEventListener('click', () => {
-        ui.answers[ui.idx] = Number(b.dataset.mopt);
+        const cfg = getActiveWrittenConfig();
+        const pickedIdx = ui.idx;
+        ui.answers[pickedIdx] = Number(b.dataset.mopt);
         render();
+        if (pickedIdx + 1 < cfg.questions.length) {
+          setTimeout(() => {
+            if (!ui.active || ui.finished || ui.idx !== pickedIdx) return;
+            ui.idx++;
+            const nextQ = cfg.questions[ui.idx];
+            if (nextQ?.audio) {
+              core.preloadSpeech?.([nextQ.audio]);
+              core.speak(nextQ.audio);
+            }
+            render();
+          }, 280);
+        }
       });
     });
     document.getElementById('mock-prev')?.addEventListener('click', () => { ui.idx--; render(); });

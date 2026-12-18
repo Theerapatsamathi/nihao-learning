@@ -151,6 +151,9 @@ export function renderDictationView(host, { core }) {
     if (!checked) {
       const inp = host.querySelector('input');
       inp?.focus();
+      setTimeout(() => {
+        if (host.isConnected && !checked) core.speak(cur.hz);
+      }, 150);
       host.querySelector('[data-form]')?.addEventListener('submit', e => {
         e.preventDefault();
         lastInput = inp?.value || '';
@@ -177,7 +180,12 @@ export function renderDictationView(host, { core }) {
         render();
       });
     } else {
-      host.querySelector('[data-next]')?.addEventListener('click', () => {
+      let dictTimer = null;
+      const goNextDict = () => {
+        if (dictTimer !== null) {
+          clearTimeout(dictTimer);
+          dictTimer = null;
+        }
         sessionIdx += 1;
         checked = false;
         lastResult = null;
@@ -188,7 +196,14 @@ export function renderDictationView(host, { core }) {
           core.showToast?.(`จบการฝึกฟังเขียน (+${xp} XP)`, `+${xp} XP`);
         }
         render();
-      });
+      };
+      host.querySelector('[data-next]')?.addEventListener('click', goNextDict);
+      if (lastResult?.status === 'exact') {
+        dictTimer = setTimeout(() => {
+          dictTimer = null;
+          if (host.isConnected && checked) goNextDict();
+        }, 900);
+      }
     }
   };
 

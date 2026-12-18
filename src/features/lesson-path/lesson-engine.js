@@ -405,10 +405,22 @@ export function runLessonView(host, { core, unit, lesson, allUnits, onComplete, 
       `;
 
       fb.querySelector('[data-fb-speak]')?.addEventListener('click', () => core.speak(correctHz));
-      fb.querySelector('[data-fb-next]')?.addEventListener('click', () => {
+      let nextTimer = null;
+      const goNext = () => {
+        if (nextTimer !== null) {
+          clearTimeout(nextTimer);
+          nextTimer = null;
+        }
         idx += 1;
         renderExercise();
-      });
+      };
+      fb.querySelector('[data-fb-next]')?.addEventListener('click', goNext);
+      if (ok && !partial) {
+        nextTimer = setTimeout(() => {
+          nextTimer = null;
+          if (fb.isConnected) goNext();
+        }, 850);
+      }
     };
 
     // --- Render each exercise type ---

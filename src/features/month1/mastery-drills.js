@@ -506,22 +506,39 @@ export function renderReflexSpeakingRunner(core, host, onDone) {
       </div>
     `;
 
-    host.querySelector('#m1-rfx-exit')?.addEventListener('click', () => { cleanup(); onDone?.(); });
+    let rfxNextTimer = null;
+    const clearRfxNext = () => {
+      if (rfxNextTimer !== null) {
+        clearTimeout(rfxNextTimer);
+        rfxNextTimer = null;
+      }
+    };
+    host.querySelector('#m1-rfx-exit')?.addEventListener('click', () => { clearRfxNext(); cleanup(); onDone?.(); });
     host.querySelectorAll('[data-set-sec]').forEach(b => b.addEventListener('click', () => {
       if (roundActive) return;
+      clearRfxNext();
       limitSec = Number(b.dataset.setSec) || 4;
       render();
     }));
-    host.querySelector('#m1-rfx-listen')?.addEventListener('click', () => core.speak(p.hz));
+    host.querySelector('#m1-rfx-listen')?.addEventListener('click', () => { clearRfxNext(); core.speak(p.hz); });
     host.querySelector('#m1-rfx-retry-one')?.addEventListener('click', () => {
+      clearRfxNext();
       roundResult = null;
       render();
     });
-    host.querySelector('#m1-rfx-next')?.addEventListener('click', () => {
+    const goNextRfx = () => {
+      clearRfxNext();
       roundResult = null;
       idx++;
       render();
-    });
+    };
+    host.querySelector('#m1-rfx-next')?.addEventListener('click', goNextRfx);
+    if (roundResult?.ok) {
+      rfxNextTimer = setTimeout(() => {
+        rfxNextTimer = null;
+        if (host.isConnected && roundResult?.ok) goNextRfx();
+      }, 850);
+    }
 
     host.querySelector('#m1-rfx-go')?.addEventListener('click', () => {
       cleanup();
@@ -727,10 +744,29 @@ export function renderWeaknessGrinder(core, host, onDone) {
         </div>
       `;
 
+      let wkNextTimer = null;
+      const clearWkNext = () => {
+        if (wkNextTimer !== null) {
+          clearTimeout(wkNextTimer);
+          wkNextTimer = null;
+        }
+      };
+      const goNextWk = () => {
+        clearWkNext();
+        fb = null;
+        idx++;
+        renderItem();
+      };
       if (item.drillMode === 'ear' && !fb) setTimeout(() => core.speak(item.hz), 60);
-      host.querySelector('#m1-wk-exit')?.addEventListener('click', () => { stopMic(); onDone?.(); });
+      host.querySelector('#m1-wk-exit')?.addEventListener('click', () => { clearWkNext(); stopMic(); onDone?.(); });
       host.querySelector('#m1-wk-say')?.addEventListener('click', () => core.speak(item.hz));
-      host.querySelector('#m1-wk-next')?.addEventListener('click', () => { fb = null; idx++; renderItem(); });
+      host.querySelector('#m1-wk-next')?.addEventListener('click', goNextWk);
+      if (fb?.ok) {
+        wkNextTimer = setTimeout(() => {
+          wkNextTimer = null;
+          if (host.isConnected && fb?.ok) goNextWk();
+        }, 800);
+      }
 
       host.querySelectorAll('[data-wk-opt]').forEach(b => b.addEventListener('click', () => {
         const picked = item.options[Number(b.dataset.wkOpt)];
